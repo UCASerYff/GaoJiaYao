@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 from launch import Desktop, WEBVIEW2_LOADER, WebView2Unavailable, require_webview2
 from stage_resources import resource_names, stage
+from stage_webview import MULTI_ARCH_LOOKUP, x64_backend
 
 
 class StageTests(unittest.TestCase):
@@ -79,6 +80,15 @@ class StartupTests(unittest.TestCase):
             with self.assertRaisesRegex(WebView2Unavailable, "repair WebView2"):
                 require_webview2()
             self.gui.initialize.assert_not_called()
+
+    def test_frozen_edge_backend_only_resolves_x64_runtime(self):
+        runtime = MagicMock(side_effect=lambda architecture: {"win-x64": r"C:\WebView2\x64"}[architecture])
+        environment = {"Path": r"C:\Windows"}
+        exec(x64_backend(MULTI_ARCH_LOOKUP), {"os": SimpleNamespace(environ=environment), "interop_dll_path": runtime})
+        runtime.assert_called_once_with("win-x64")
+        self.assertEqual(environment["Path"], r"C:\Windows;C:\WebView2\x64")
+        with self.assertRaisesRegex(ValueError, "pinned pywebview"):
+            x64_backend("changed upstream lookup")
 
     def desktop(self):
         with patch("launch.native.WindowIcons"), patch("launch.native.Tray"):

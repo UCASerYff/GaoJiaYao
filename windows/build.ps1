@@ -54,6 +54,9 @@ try {
     }
     $env:PYINSTALLER_CONFIG_DIR = Join-Path $build 'pyinstaller-cache'
     Invoke-Checked $Python @('-c', 'import struct,sys; sys.exit(struct.calcsize("P") != 8)')
+    $webviewStage = Join-Path $build 'webview-stage'
+    Invoke-Checked $Python @('-B', (Join-Path $PSScriptRoot 'stage_webview.py'), $webviewStage)
+    $env:PYTHONPATH = (@($webviewStage, $env:PYTHONPATH) | Where-Object { $_ }) -join [IO.Path]::PathSeparator
     Invoke-Checked $Python @('-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--name', 'GaoJiaYao',
         '--icon', $icon, '--version-file', $versionFile, '--manifest', (Join-Path $PSScriptRoot 'GaoJiaYao.exe.manifest'),
         '--additional-hooks-dir', (Join-Path $PSScriptRoot 'hooks'),

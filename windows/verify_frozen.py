@@ -24,10 +24,14 @@ def verify(executable: Path, staged: Path) -> dict:
         raise ValueError("The frozen application resources differ from the staged manifest.")
 
     pyz = next(name for name, record in archive.toc.items() if record[-1] == "z")
-    modules = archive.open_embedded_archive(pyz).toc
+    embedded = archive.open_embedded_archive(pyz)
+    modules = embedded.toc
     backends = {module for module in modules if module.startswith("webview.platforms.")}
     if backends != EDGE_MODULES or any(name.startswith("webview/platforms/") for name in names):
         raise ValueError(f"The frozen package contains unexpected WebView backends: {sorted(backends - EDGE_MODULES)}.")
+    edge_constants = embedded.extract("webview.platforms.edgechromium").co_consts
+    if "win-x64" not in edge_constants or {"win-arm64", "win-x86"}.intersection(edge_constants):
+        raise ValueError("The frozen Edge backend did not receive the x64-only runtime lookup.")
     loaders = {name for name in names if name.casefold().endswith("/webview2loader.dll")}
     if loaders != {EDGE_LOADER} or not EDGE_ASSEMBLIES.issubset(names) or any("webbrowserinterop" in name.casefold() for name in names):
         raise ValueError("The frozen package must contain only the x64 Edge WebView2 redistributable components.")

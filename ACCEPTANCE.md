@@ -1,6 +1,6 @@
-# 搞佳肴 V1.02 验收
+# 搞佳肴 V1.03 验收
 
-2026-11-28，V1.02，构建 3。验收使用合成密钥、菜谱和媒体，以及隔离资料目录。
+2026-11-28，V1.03，构建 4。验收使用合成密钥、菜谱和媒体，以及隔离资料目录。
 
 ## 业务与 AI 导入
 
@@ -10,11 +10,11 @@
 
 ## Windows
 
-- Windows 11 x64 已由 MSI 将 `D:\GaoSeries\GaoJiaYao` 从 `1.01+2` 原位升级到 `1.02+3`。安装前后默认资料状态一致。已验证原生 WebView2 下 DPAPI 密钥设置、固定遮罩、替换、重启读回和删除，合成密钥不出现在资料库中。12 项 AI 后端和 3 项资料测试通过。
+- Windows 11 x64 已由 MSI 将 `D:\GaoSeries\GaoJiaYao` 从 `1.01+2` 升级到 `1.02+3`，再原位升级到 `1.03+4`。两次安装前后默认资料状态一致。已验证原生 WebView2 下 DPAPI 密钥设置、固定遮罩、替换、重启读回和删除，合成密钥不出现在资料库中。12 项 AI 后端和 3 项资料测试通过。
 - 公开链接逐跳核对 DNS 和目标地址。真实 Windows 机器的代理返回 `198.18.0.0/15` 时，通过 Cloudflare 查询并固定真实公网地址的抓取通过。合成测试覆盖阻止本机、内网、保留地址或特殊云服务地址、跳转和超时。OpenAI 走固定 HTTPS 服务，校验证书且不跟随重定向。
-- 新标志只收细「佳肴」笔画。深浅背景核对 16、24、48、72 像素。48 像素字高维持 34 像素，高对比字迹从 188 减为 177 像素。真实托盘 24HICON、窗口 24／48 和桌面 72 原生像素复验见 [Windows 验收](windows/VALIDATION.md)。[深浅背景原尺寸对照](branding/Icon-comparison.png)
+- 新标志采用搞行程同款 `#F7E7B6` 淡金底，保留收细的黑字、圆角和字面位置。深浅背景核对 16、24、48、72 像素，48 像素字高仍为 34 像素。真实托盘 24 HICON、窗口 24／48 和桌面 72 原生像素复验见 [Windows 验收](windows/VALIDATION.md)。[深浅背景原尺寸对照](branding/Icon-comparison.png)
 
 ## macOS
 
-- Apple Silicon 的 GitHub Actions 原生编译、系统钥匙串和公开来源边界、真实 HTTPS、WebKit 桥及业务冒烟均有运行记录。CI 采用 ad hoc 验证签名。 [Apple Silicon 验证](https://github.com/UCASerYff/GaoJiaYao/actions/runs/46129631188)
+- Apple Silicon 的 GitHub Actions 使用 ad hoc 验证签名，执行原生编译、系统钥匙串和公开来源边界、真实 HTTPS、WebKit 桥及业务冒烟。 [V1.03 Apple Silicon 验证](https://github.com/UCASerYff/GaoJiaYao/actions/runs/46130077505)
 - 已沿用正式安装 `/Applications/搞佳肴.app` 和原团队签名脚本。发布签名 DMG、Finder、Dock、Spotlight 和菜单栏外观仍需要持有原签名身份的 Mac。见 [签名交接说明](macos/README.md)。

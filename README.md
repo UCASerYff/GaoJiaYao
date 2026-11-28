@@ -37,4 +37,6 @@ Windows 需要 Microsoft Edge WebView2 Runtime。安装指令和 SHA-256 核对�
 
 ## 开发
 
-Windows 和 macOS 从 `app/` 打包同一套界面、业务规则和示例，分别通过本机桌面宿主管理窗口和 `library.json`。正式图标素材和重建方法见 [品牌素材说明](branding/README.md)。共享测试使用 `node --test "tests/*.test.cjs"`。平台宿主可用 `--data-dir <独立目录>` 进行隔离测试。实测范围见 [版本验收](ACCEPTANCE.md)。
+Windows 和 macOS 从 `app/` 打包同一套界面、业务规则和示例，分别通过本机桌面宿主管理窗口和 `library.json`。共享测试使用 `node --test "tests/*.test.cjs"`。平台宿主可用 `--data-dir <独立目录>` 进行隔离测试。原生验收步骤见上面的平台说明。
+
+`branding/` 保存各平台图标及字形蒙版。使用 Python 3.10 或更新版本和 Pillow 10.2，运行 `python branding/build_icons.py` 可从蒙版重建 PNG、ICO 和 ICNS。

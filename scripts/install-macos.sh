@@ -3,16 +3,41 @@ set -euo pipefail
 umask 077
 source "$(dirname "${BASH_SOURCE[0]}")/macos-common.sh"
 
-require_mac
+data_state() {
+    local directory=${1%/} detail file
+    file="$directory/library.json"
+    if [[ -e "$directory" || -L "$directory" ]]; then
+        [[ -d "$directory" && -r "$directory" && -x "$directory" ]] ||
+            { fail '无法读取或访问现用资料目录。'; return 1; }
+    fi
+    # A false file test also covers denied traversal and invalid path components.
+    if ! detail=$(LC_ALL=C /usr/bin/stat "$file" 2>&1); then
+        [[ "$detail" == *': No such file or directory' ]] ||
+            { fail '无法确认现用资料文件的状态。'; return 1; }
+        printf '%s\n' absent
+        return 0
+    fi
+    [[ -f "$file" && ! -L "$file" && -r "$file" ]] ||
+        { fail '无法核对现用资料文件。'; return 1; }
+    shasum -a 256 "$file" | awk '{print $1}'
+}
+
 launch=true
 case "$#:${1:-}" in
     0:) ;;
     1:--no-launch) launch=false ;;
-    *) fail '用法：bash scripts/install-macos.sh [--no-launch]'; exit 1 ;;
+    2:--check-data-state)
+        [[ "$2" == /* ]] || fail '请用绝对路径指定核对资料目录。'
+        data_state "$2"
+        exit 0
+        ;;
+    *) fail '用法：bash scripts/install-macos.sh [--no-launch | --check-data-state 绝对资料目录]'; exit 1 ;;
 esac
+require_mac
 read_version
 
 destination="/Applications/$app_name.app"
+data_directory="$HOME/Library/Application Support/GaoSeries/$executable"
 package="$project/Release/$package_name"
 registration='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 [[ -x "$registration" && -f "$package" && -f "$package.sha256" ]] ||
@@ -25,16 +50,6 @@ actual_hash=$(shasum -a 256 "$package" | awk '{print $1}')
 require_closed() {
     if pgrep -x "$executable" >/dev/null; then
         fail '请先从菜单栏完全退出搞佳肴，再安装。'
-    fi
-}
-
-data_state() {
-    local file="$HOME/Library/Application Support/GaoSeries/$executable/library.json"
-    if [[ -e "$file" || -L "$file" ]]; then
-        [[ -f "$file" && ! -L "$file" && -r "$file" ]] || fail '无法核对现用资料文件。'
-        shasum -a 256 "$file" | awk '{print $1}'
-    else
-        printf '%s\n' absent
     fi
 }
 
@@ -69,7 +84,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 require_closed
-before_data=$(data_state)
+before_data=$(data_state "$data_directory")
 if [[ -e "$destination" || -L "$destination" ]]; then
     check_bundle "$destination"
     check_signature "$destination"
@@ -113,7 +128,8 @@ else
 fi
 check_signature "$destination"
 check_version "$destination"
-[[ "$(data_state)" == "$before_data" ]] || fail '安装后现用资料状态有变动。'
+after_data=$(data_state "$data_directory")
+[[ "$after_data" == "$before_data" ]] || fail '安装后现用资料状态有变动。'
 "$registration" -f "$destination"
 
 registered=$(xcrun swift -module-cache-path "$work/cache" -e '

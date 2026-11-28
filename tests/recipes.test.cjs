@@ -56,6 +56,36 @@ test('decodes local UTF-8, BOM UTF-16 and legacy Chinese text files', () => {
   assert.throws(() => guides.decodeRecipeFile(Buffer.from([0x01, 0x02, 0x03])), /纯文本/);
 });
 
+test('shared Markdown becomes separate drafts without mixing servings, ingredients or steps', () => {
+  const first = recipe();
+  const second = recipe({ id: 'soup', title: '面汤', servings: 4,
+    ingredients: [{ name: '面', amount: '200', unit: 'g' }], steps: ['煮面。'] });
+  const markdown = guides.makeMarkdown([first, second]);
+  for (const source of [markdown, markdown.replace('\n---\n', '\n'), markdown.replaceAll('\n', '\r\n')]) {
+    const drafts = guides.parseRecipeDocuments(source);
+    assert.deepEqual(drafts.map((draft) => [draft.title, draft.servings, draft.ingredients, draft.steps, draft.unresolved]), [
+      [first.title, '2', first.ingredients, first.steps, []],
+      [second.title, '4', second.ingredients, second.steps, []],
+    ]);
+  }
+  assert.throws(() => guides.parseRecipeText(markdown), /多份食谱/);
+  assert.equal(guides.parseRecipeDocuments('# 单份\n---\n# 食材\n盐 1 g\n# 做法\n搅拌。').length, 1);
+});
+
+test('ingredient ranges keep the real name and original input for explicit review', () => {
+  const ranges = ['番茄 2-3 个', '面粉 100到200 g', '½–1 小勺盐', '糖｜1～2｜小勺', '油 ½ mL 至 5 mL'];
+  const parsed = guides.parseRecipeText(['汤', '食材：', ...ranges, '粗盐 1 1/2 大勺', '步骤：', '搅拌。'].join('\n'));
+  assert.deepEqual(parsed.ingredients, [
+    { name: '番茄', amount: '', unit: '个', hint: ranges[0] },
+    { name: '面粉', amount: '', unit: 'g', hint: ranges[1] },
+    { name: '盐', amount: '', unit: '小勺', hint: ranges[2] },
+    { name: '糖', amount: '', unit: '小勺', hint: ranges[3] },
+    { name: '油', amount: '', unit: 'mL', hint: ranges[4] },
+    { name: '粗盐', amount: '1 1/2', unit: '大勺' },
+  ]);
+  assert.deepEqual(parsed.unresolved, ranges);
+});
+
 test('sorts independently from the stored recipe order using cook history', () => {
   const entries = [
     recipe({ id: 'low', title: '凉拌12', minutes: 20, favorite: true }),

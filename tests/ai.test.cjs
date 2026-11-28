@@ -63,3 +63,142 @@ test('public-source fetch uses typed data and leaves timeout failures available 
   await assert.rejects(ai.prepare({ url: 'https://recipes.example/slow', file: null, text: '' }, deps), /超时/);
   await assert.rejects(ai.prepare({ url: 'https://recipes.example/a', file: {}, text: '' }, deps), /每次只/);
 });
+
+test('keeps spoken subtitle lines while dropping WebVTT metadata and cue identifiers', async () => {
+  const caption = [
+    '\uFEFFWEBVTT cooking lesson',
+    'Kind: captions',
+    'Language: en',
+    '',
+    'NOTE editorial note',
+    'Do not include this text.',
+    '',
+    'STYLE',
+    '::cue { color: lime; }',
+    '',
+    'REGION',
+    'id:steps',
+    'width:75%',
+    '',
+    'cue-step-one',
+    '00:00.200 --> 00:01.000 region:steps align:start',
+    'Cut the tomato.',
+    '2',
+    '',
+    'cue-step-two',
+    '00:01.000 --> 00:02.000',
+    'Add salt and stir.',
+    '',
+    'NOTE',
+    '00:02.000 --> 00:03.000',
+    'This whole note is private to the subtitle file.',
+    '',
+  ].join('\r\n');
+  const expected = 'Cut the tomato.\n2\nAdd salt and stir.';
+  assert.equal(ai.captionText(caption), expected);
+  assert.equal(ai.captionText('WEBVTT\n\nSTYLE\n::cue { color: lime; }'), '');
+  assert.equal(ai.captionText('WEBVTT\n\nREGION\n00:00.000 --> 00:01.000\nMix.'), 'Mix.');
+  assert.equal(ai.captionText('1\n00:00:01,500 --> 00:00:02,100\nAdd salt.\n\n2\n00:00:02,100 --> 00:00:03,200\nMix.'), 'Add salt.\nMix.');
+  assert.equal(ai.captionText('Plain transcript:\nCut the tomato.\n2'), 'Plain transcript:\nCut the tomato.\n2');
+
+  const file = new File([caption], 'steps.vtt', { type: 'text/vtt' });
+  const preview = await ai.prepare({ file, text: '补充文字。' }, { decodeFile: (data) => new TextDecoder().decode(data) });
+  assert.equal(preview.text, `补充文字。\n\n${expected}`);
+  const publicPreview = await ai.prepare({ url: 'https://recipes.example/captions', text: '' }, {
+    api: { aiFetch: async (url) => ({ url, mime: 'text/plain', text: caption }) },
+  });
+  assert.equal(publicPreview.text, expected);
+});
+
+test('selects one source, retaining notes across file switches and clearing stale previews', async () => {
+  const state = ai.createState();
+  const file = new File(['本地操作。'], 'steps.txt', { type: 'text/plain' });
+  const deps = { decodeFile: (data) => new TextDecoder().decode(data), api: {
+    aiFetch: async (url) => ({ url, mime: 'text/plain', text: '网页操作。' }),
+  } };
+  state.setText('补充文字。');
+  state.setURL('https://recipes.example/original');
+  state.setFile(file);
+  assert.deepEqual(state.current.input, { url: '', file, text: '补充文字。' });
+  await state.prepare(deps);
+  assert.equal(state.current.prepared.text, '补充文字。\n\n本地操作。');
+  state.setURL('https://recipes.example/replacement');
+  assert.deepEqual(state.current.input, { url: 'https://recipes.example/replacement', file: undefined, text: '补充文字。' });
+  assert.equal(state.current.prepared, undefined);
+  await state.prepare(deps);
+  assert.equal(state.current.prepared.text, '补充文字。\n\n网页操作。');
+  state.setFile(file);
+  state.setFile(undefined);
+  assert.deepEqual(state.current.input, { url: '', file: undefined, text: '补充文字。' });
+  await state.prepare(deps);
+  assert.equal(state.current.prepared.text, '补充文字。');
+});
+
+test('keeps the same preview and draft through view replacement until confirmed save', async () => {
+  const state = ai.createState();
+  const file = new File(['sample'], 'photo.png', { type: 'image/png' });
+  const image = 'data:image/jpeg;base64,/9j/synthetic';
+  const requests = [];
+  state.setFile(file);
+  state.setText('番茄去蒂。');
+  await state.prepare({ media: { photo: async (value) => { assert.equal(value, file); return image; } } });
+  const firstView = state.current;
+  await state.extract({ aiExtract: async (request) => {
+    requests.push(request);
+    return JSON.stringify({ title: '拌番茄', servings: null, minutes: null, ingredients: [], steps: ['番茄去蒂。'] });
+  } }, ai.defaultModel, firstView.prepared);
+  assert.deepEqual(requests, [{ model: ai.defaultModel, text: firstView.prepared.text, images: [image] }]);
+  assert.equal(requests[0].images, firstView.prepared.images);
+
+  let view;
+  state.subscribe(() => { view = state.current; });
+  assert.equal(view.result.title, '拌番茄');
+  assert.equal(view.prepared, firstView.prepared);
+  assert.equal(view.input.file, file);
+  assert.equal(view.input.text, '番茄去蒂。');
+  assert.equal(ai.createState().current.result, undefined);
+  state.consume(firstView.prepared, {});
+  assert.equal(view.result.title, '拌番茄');
+  state.consume(firstView.prepared, view.result);
+  assert.equal(view.result, undefined);
+  assert.equal(view.prepared, undefined);
+  assert.equal(view.input.file, file);
+});
+
+test('source edits defeat stale preparation, stale submit buttons, and late recognition', async () => {
+  const state = ai.createState();
+  let oldFetch;
+  let oldRecognition;
+  const calls = [];
+  const deps = { api: { aiFetch: (url) => new Promise((resolve) => { oldFetch = () => resolve({ url, mime: 'text/plain', text: '旧网页' }); }) } };
+  const aiApi = { aiExtract: (request) => {
+    calls.push(request.text);
+    const recipe = (title) => JSON.stringify({ title, servings: null, minutes: null, ingredients: [], steps: ['拌匀。'] });
+    if (request.text === '先前来源') return new Promise((resolve) => { oldRecognition = () => resolve(recipe('旧草稿')); });
+    return Promise.resolve(recipe('新草稿'));
+  } };
+  state.setURL('https://recipes.example/slow');
+  const stalePreparation = state.prepare(deps);
+  assert.equal(state.current.busy, true);
+  assert.equal(state.prepare(deps), undefined);
+  state.setURL('');
+  state.setText('先前来源');
+  await state.prepare(deps);
+  const oldPreview = state.current.prepared;
+  oldFetch();
+  await stalePreparation;
+  assert.equal(state.current.prepared, oldPreview);
+  const staleResult = state.extract(aiApi, ai.defaultModel, oldPreview);
+  assert.equal(state.extract(aiApi, ai.defaultModel, oldPreview), undefined);
+  state.setText('当前来源');
+  await state.prepare(deps);
+  const latestPreview = state.current.prepared;
+  assert.equal(state.extract(aiApi, ai.defaultModel, oldPreview), undefined);
+  await state.extract(aiApi, ai.defaultModel, latestPreview);
+  oldRecognition();
+  await staleResult;
+  assert.deepEqual(calls, ['先前来源', '当前来源']);
+  assert.equal(state.current.prepared, latestPreview);
+  assert.equal(state.current.result.title, '新草稿');
+  assert.equal(state.current.busy, false);
+});

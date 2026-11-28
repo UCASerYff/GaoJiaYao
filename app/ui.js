@@ -18,6 +18,7 @@
   let data;
   let pending;
   let page = 'recipes';
+  const aiState = GaoAI.createState();
   let week = core.weekStart(core.dateOf());
   let selectedRecipe;
   let previewServings;
@@ -128,11 +129,10 @@
   function featureContext() {
     return { core, api: native, get data() { return data; }, element, button, field, input, editDialog, empty, persist, render, workspace,
       actions: byId('page-actions'), week, weekNav, setPage, id, shareText, startCooking,
-      photo: GaoMedia.photo, notice: showNotice, openRecipeDraft: (draft, targetId) => {
+      photo: GaoMedia.photo, notice: showNotice, openRecipeDraft: (draft, targetId, onSaved) => {
         const existing = targetId ? data.recipes.find((item) => item.id === targetId) : undefined;
         if (targetId && !existing) { showNotice('原食谱已不存在。', true); return; }
-        setPage('recipes');
-        editRecipe(existing, { draft });
+        editRecipe(existing, { draft, onSaved });
       }, chooseRecipe: (recipeId) => {
         selectedRecipe = recipeId;
         previewServings = undefined;
@@ -194,7 +194,7 @@
     byId('page-actions').replaceChildren();
     if (!data) return;
     if (page === 'recipes') renderRecipes();
-    else if (page === 'ai') GaoAI.render(featureContext());
+    else if (page === 'ai') GaoAI.render(featureContext(), aiState);
     else if (page === 'week') renderWeek();
     else if (page === 'shopping') GaoPantry.renderShopping(featureContext());
     else if (page === 'inventory') GaoPantry.renderInventory(featureContext());
@@ -477,7 +477,7 @@
 
   function personInput(value) { return input(value, { type: 'number', min: 1, max: 100, required: true }); }
 
-  function editRecipe(entry, { variant = false, paste = false, draft } = {}) {
+  function editRecipe(entry, { variant = false, paste = false, draft, onSaved } = {}) {
     const savedEntry = variant ? undefined : entry;
     const caption = draft ? (entry ? '覆盖前核对食谱草稿' : '核对导入食谱草稿') :
       variant ? '复制食谱变体' : entry ? '编辑食谱' : paste ? '粘贴导入食谱' : '新建食谱';
@@ -577,6 +577,7 @@
     if (provenance) sourceFields.append(field('来源名称', sourceLabel), field('来源链接', sourceLink));
     if (draft) body.append(element('p', 'muted', entry ? `保存将覆盖「${entry.title}」。请核对数值、单位和步骤后再保存。` : '请核对识别结果并补齐空白。保存后才会加入食谱库。'));
     let pasteInput;
+    let nextPasteDraft;
     if (paste) {
       const importer = element('section', 'recipe-importer');
       pasteInput = Object.assign(element('textarea'), {
@@ -586,6 +587,9 @@
       feedback.setAttribute('role', 'status');
       const fileInput = input('', { type: 'file', accept: '.txt,.md,text/plain,text/markdown' });
       let fileTicket = 0;
+      let drafts = [];
+      let draftIndex = 0;
+      pasteInput.addEventListener('input', () => { fileTicket++; });
       fileInput.addEventListener('change', async () => {
         const file = fileInput.files[0];
         if (!file) return;
@@ -604,27 +608,53 @@
           }
         } catch (error) { if (ticket === fileTicket) showError(error.message); }
       });
-      importer.append(field('粘贴食谱文本', pasteInput), field('打开本地文本（.txt 或 .md）', fileInput), button('提取到表单', 'secondary', () => {
+      function fillPasteDraft() {
+        const parsed = drafts[draftIndex];
+        title.value = parsed.title;
+        servings.value = parsed.servings || '2';
+        tags.value = parsed.tags.join('、');
+        tools.value = parsed.tools.join('、');
+        minutes.value = parsed.minutes;
+        difficulty.value = parsed.difficulty;
+        steps.value = parsed.steps.join('\n');
+        rows.replaceChildren();
+        for (const item of parsed.ingredients.length ? parsed.ingredients : [{}]) addRow(item);
+        const progress = drafts.length > 1 ? '第 ' + (draftIndex + 1) + ' / ' + drafts.length + ' 份。' : '';
+        const review = parsed.unresolved.length ?
+          '请确认 ' + parsed.unresolved.length + ' 行内容：' + parsed.unresolved.slice(0, 3).map((line) => line.slice(0, 70)).join('；') :
+          '已填入表单，请检查后保存。';
+        feedback.textContent = progress + review;
+        save.textContent = draftIndex + 1 < drafts.length ? '保存并核对下一份' : '保存';
+        title.focus();
+      }
+      const extract = button('提取到表单', 'secondary', () => {
+        if (pending) return;
+        fileTicket++;
         showError();
         feedback.textContent = '';
         try {
           if (!pasteInput.value.trim()) throw new Error('请先粘贴食谱文本。');
-          const parsed = GaoRecipes.parseRecipeText(pasteInput.value);
-          title.value = parsed.title;
-          servings.value = parsed.servings || '2';
-          tags.value = parsed.tags.join('、');
-          tools.value = parsed.tools.join('、');
-          minutes.value = parsed.minutes;
-          difficulty.value = parsed.difficulty;
-          steps.value = parsed.steps.join('\n');
-          rows.replaceChildren();
-          for (const item of parsed.ingredients.length ? parsed.ingredients : [{}]) addRow(item);
-          feedback.textContent = parsed.unresolved.length ?
-            '请确认 ' + parsed.unresolved.length + ' 行内容：' + parsed.unresolved.slice(0, 3).map((line) => line.slice(0, 70)).join('；') :
-            '已填入表单，请检查后保存。';
-          title.focus();
+          drafts = GaoRecipes.parseRecipeDocuments(pasteInput.value);
+          draftIndex = 0;
+          if (drafts.length > 1) {
+            pasteInput.readOnly = true;
+            fileInput.disabled = true;
+            extract.disabled = true;
+          }
+          fillPasteDraft();
         } catch (error) { showError(error.message); }
-      }), feedback);
+      });
+      nextPasteDraft = () => {
+        if (draftIndex + 1 >= drafts.length) return false;
+        draftIndex++;
+        photoTicket++;
+        cover = '';
+        photo.value = '';
+        setPreview();
+        fillPasteDraft();
+        return true;
+      };
+      importer.append(field('粘贴食谱文本', pasteInput), field('打开本地文本（.txt 或 .md）', fileInput), extract, feedback);
       body.append(importer);
     }
     body.append(basics, metadata);
@@ -651,7 +681,15 @@
           previewServings = undefined;
           query = '';
           favorites = false;
-          editor.close();
+          if (!nextPasteDraft?.()) {
+            editor.close();
+            if (draft) {
+              onSaved?.();
+              setPage('recipes');
+              showNotice('食谱已保存。');
+              return;
+            }
+          }
           render();
         }
       } catch (error) { showError(error.message); }

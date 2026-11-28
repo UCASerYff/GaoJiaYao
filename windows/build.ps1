@@ -8,7 +8,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$build = Join-Path $PSScriptRoot 'build'
+$workRoot = Join-Path $PSScriptRoot 'build'
+$build = Join-Path $workRoot ([Guid]::NewGuid().ToString('N'))
 $version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
 $revision = (Get-Content -LiteralPath (Join-Path $root 'BUILD') -Raw).Trim()
 if ($version -notmatch '^([0-9]{1,3})\.([0-9]{2})$' -or $revision -notmatch '^[1-9][0-9]{0,4}$') {
@@ -32,11 +33,8 @@ function Invoke-Checked([string] $Program, [string[]] $Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Program failed with exit code $LASTEXITCODE" }
 }
 
-New-Item -ItemType Directory -Force -Path $build, $staged, $payload, $output | Out-Null
-foreach ($name in 'index.html','core.js','media.js','recipes.js','pantry.js','cooking.js','ai.js','samples.js','ui.js','style.css','recipes.css','pantry.css','cooking.css','ai.css') {
-    Copy-Item -LiteralPath (Join-Path $root "app\$name") -Destination $staged -Force
-}
-Copy-Item -LiteralPath (Join-Path $root 'branding\AppIcon-128.png') -Destination (Join-Path $staged 'icon.png') -Force
+New-Item -ItemType Directory -Force -Path $workRoot, $payload | Out-Null
+Invoke-Checked $Python @('-B', (Join-Path $PSScriptRoot 'stage_resources.py'), $root, $staged)
 @"
 # UTF-8
 VSVersionInfo(
@@ -58,9 +56,13 @@ try {
     Invoke-Checked $Python @('-c', 'import struct,sys; sys.exit(struct.calcsize("P") != 8)')
     Invoke-Checked $Python @('-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--name', 'GaoJiaYao',
         '--icon', $icon, '--version-file', $versionFile, '--manifest', (Join-Path $PSScriptRoot 'GaoJiaYao.exe.manifest'),
-        '--collect-all', 'webview', '--collect-all', 'pythonnet', '--collect-all', 'clr_loader',
+        '--additional-hooks-dir', (Join-Path $PSScriptRoot 'hooks'),
+        '--exclude-module', 'webview.platforms.android', '--exclude-module', 'webview.platforms.cef',
+        '--exclude-module', 'webview.platforms.cocoa', '--exclude-module', 'webview.platforms.gtk',
+        '--exclude-module', 'webview.platforms.mshtml', '--exclude-module', 'webview.platforms.qt',
         '--add-data', "$staged;app", '--add-data', "$icon;.", '--add-data', "$(Join-Path $root 'VERSION');.", '--distpath', $payload,
         '--workpath', (Join-Path $build 'freeze'), '--specpath', $build, (Join-Path $PSScriptRoot 'launch.py'))
+    Invoke-Checked $Python @('-B', (Join-Path $PSScriptRoot 'verify_frozen.py'), (Join-Path $payload 'GaoJiaYao.exe'), $staged)
 } finally {
     $env:PYTHONPATH = $pythonPathBefore
     $env:PYINSTALLER_CONFIG_DIR = $cacheBefore
@@ -72,6 +74,7 @@ if ($ExecutableOnly) {
 }
 
 $wix = Join-Path $build 'wix3141'
+New-Item -ItemType Directory -Force -Path $output | Out-Null
 $expectedHash = '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31'
 if (!(Test-Path -LiteralPath $WixArchive -PathType Leaf)) {
     Invoke-WebRequest -Uri 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile $WixArchive
@@ -95,3 +98,4 @@ $sha = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvarian
 "$sha  $fileName" | Set-Content -LiteralPath "$setup.sha256" -Encoding ascii
 Write-Output $setup
 Write-Output "$setup.sha256"
+Write-Output (Join-Path $payload 'GaoJiaYao.exe')

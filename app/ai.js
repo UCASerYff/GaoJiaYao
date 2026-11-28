@@ -5,6 +5,7 @@
   const textLimit = 60000;
   const sourceKinds = Object.freeze({ page: '公开网页', image: '图片', video: '视频', text: '文字或字幕' });
   const mediaTypes = /^(?:image\/(?:jpeg|png|webp)|video\/(?:mp4|webm|quicktime))$/i;
+  const webVttSignature = /^\uFEFF?WEBVTT(?:[ \t\r\n]|$)/;
 
   function modelId(value) {
     const name = typeof value === 'string' ? value.trim() : '';
@@ -198,8 +199,22 @@
   }
 
   function captionText(value) {
-    return clean(value.split(/\r?\n/).map((line) => line.trim()).filter((line) => line &&
-      !/^WEBVTT|^NOTE(?:\s|$)|^STYLE$|^REGION$|^\d+$|-->/.test(line)).map(htmlText).filter(Boolean).join('\n'), textLimit);
+    const normalized = value.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const webVtt = webVttSignature.test(normalized);
+    const timing = /^(?:\d{2,}:)?\d{2}:\d{2}[.,]\d{3}[ \t]+-->[ \t]+(?:\d{2,}:)?\d{2}:\d{2}[.,]\d{3}(?:[ \t]+.*)?$/;
+    const cues = [];
+    let timed = false;
+    for (const [index, block] of normalized.split(/\n(?:[ \t]*\n)+/).entries()) {
+      const lines = block.split('\n');
+      const first = lines[0].trim();
+      if ((webVtt && index === 0) || /^NOTE(?:[ \t]|$)/.test(first)) continue;
+      const timingLine = lines.slice(0, 2).findIndex((line) => timing.test(line.trim()));
+      if (timingLine === -1) continue;
+      timed = true;
+      for (const line of lines.slice(timingLine + 1)) cues.push(line);
+    }
+    const lines = webVtt || timed ? cues : normalized.split('\n');
+    return clean(lines.map((line) => htmlText(line.trim())).filter(Boolean).join('\n'), textLimit);
   }
 
   function remoteFile(result) {
@@ -324,7 +339,8 @@
           } catch { message ||= '公开视频画面未能读取，可补充本地文件或截图。'; }
         }
       } else if (typeof result.text === 'string') {
-        observed = mime === 'text/plain' ? clean(result.text, textLimit) : captionText(result.text);
+        const isCaption = mime !== 'text/plain' || /\.(?:srt|vtt)$/i.test(fetched.pathname) || webVttSignature.test(result.text);
+        observed = isCaption ? captionText(result.text) : clean(result.text, textLimit);
       } else throw new Error('此链接未提供可读取的公开网页、字幕或视频文件。');
     }
     const text = clean([supplemental, observed].filter(Boolean).join('\n\n'), textLimit);
@@ -332,7 +348,78 @@
     return { source: provenance, text, images, direct: draft, message };
   }
 
-  function render(ctx) {
+  function createState() {
+    let input = Object.freeze({ url: '', file: undefined, text: '' });
+    let prepared;
+    let result;
+    let operation;
+    let feedback = '';
+    let redraw;
+
+    const notify = () => redraw?.();
+    function setInput(next) {
+      if (input.url === next.url && input.file === next.file && input.text === next.text) return;
+      input = Object.freeze(next);
+      prepared = undefined;
+      result = undefined;
+      operation = undefined;
+      feedback = '';
+      notify();
+    }
+
+    async function run(pending, success, perform, finish) {
+      const ticket = {};
+      operation = ticket;
+      feedback = pending;
+      notify();
+      try {
+        const value = await perform();
+        if (operation !== ticket) return;
+        finish(value);
+        feedback = success;
+      } catch (error) {
+        if (operation === ticket) feedback = error.message;
+      } finally {
+        if (operation === ticket) {
+          operation = undefined;
+          notify();
+        }
+      }
+    }
+
+    return {
+      get current() { return { input, prepared, result, busy: Boolean(operation), feedback }; },
+      subscribe(listener) { redraw = listener; notify(); },
+      setURL(url) { setInput({ ...input, url, file: url.trim() ? undefined : input.file }); },
+      setFile(file) { setInput({ ...input, file, url: file ? '' : input.url }); },
+      setText(text) { setInput({ ...input, text }); },
+      prepare(dependencies) {
+        if (operation) return;
+        const submittedInput = { ...input, url: input.url.trim() };
+        prepared = undefined;
+        result = undefined;
+        return run('正在读取来源…', '来源已准备，可查看下面的内容。', () => prepare(submittedInput, dependencies), (value) => {
+          prepared = Object.freeze({ ...value, images: Object.freeze(value.images) });
+        });
+      },
+      extract(api, model, preview) {
+        if (operation || !preview || prepared !== preview) return;
+        const request = { model, text: preview.text, images: preview.images };
+        result = undefined;
+        return run('OpenAI 正在识别…', '已识别，请打开草稿核对。',
+          async () => draftFromModel(await api.aiExtract(request), preview.source), (draft) => { result = draft; });
+      },
+      consume(preview, draft) {
+        if (operation || !preview || !draft || prepared !== preview || (draft !== result && draft !== preview.direct)) return;
+        prepared = undefined;
+        result = undefined;
+        feedback = '已保存到食谱库。';
+        notify();
+      },
+    };
+  }
+
+  function render(ctx, state) {
     const { element, button, field, input, workspace, api } = ctx;
     if (!api?.aiStatus) {
       workspace.replaceChildren(ctx.empty('AI 服务连接不可用', '请从正式的桌面应用打开 AI 导入。'));
@@ -347,9 +434,6 @@
     workspace.replaceChildren(layout);
     let configured = false;
     let currentModel = ctx.data.aiModel;
-    let prepared;
-    let result;
-    let busy = false;
     let credentialVersion = 0;
 
     const password = input('', { type: 'password', maxLength: 512, autocomplete: 'off', placeholder: '输入你自己的 OpenAI API Key', spellcheck: false });
@@ -401,45 +485,59 @@
     const notes = Object.assign(element('textarea'), { rows: 4, maxLength: textLimit, placeholder: '可粘贴菜谱正文或视频字幕' });
     const feedback = element('p', 'ai-feedback');
     feedback.setAttribute('role', 'status');
-    const inspect = button('准备导入内容', 'primary', async () => {
-      if (busy) return;
-      discard();
-      const item = { url: link.value.trim(), file: file.files[0], text: notes.value };
-      setBusy(true);
-      feedback.textContent = '正在读取来源…';
-      try {
-        prepared = await prepare(item, {
-          api, media: root.GaoMedia, parseText: root.GaoRecipes.parseRecipeText, decodeFile: root.GaoRecipes.decodeRecipeFile,
-        });
-        feedback.textContent = '来源已准备，可查看下面的内容。';
-      } catch (error) { feedback.textContent = error.message; }
-      finally { setBusy(false); drawPreview(); }
-    });
-    function setBusy(value) {
-      busy = value;
-      for (const control of [inspect, link, file, notes]) control.disabled = value;
-    }
-    function discard() { prepared = undefined; result = undefined; drawPreview(); }
-    for (const control of [link, file, notes]) control.addEventListener('input', () => { if (!busy) discard(); });
+    const selectedFile = element('span', 'muted');
+    const clearFile = button('清除已选文件', 'secondary', () => state.setFile(undefined));
+    const selected = element('div', 'ai-actions');
+    selected.append(selectedFile, clearFile);
+    const inspect = button('准备导入内容', 'primary', () => state.prepare({
+      api, media: root.GaoMedia, parseText: root.GaoRecipes.parseRecipeText, decodeFile: root.GaoRecipes.decodeRecipeFile,
+    }));
+    link.addEventListener('input', () => state.setURL(link.value));
+    notes.addEventListener('input', () => state.setText(notes.value));
+    const chooseFile = () => {
+      const chosen = file.files[0];
+      if (!chosen) return;
+      state.setFile(chosen);
+    };
+    file.addEventListener('input', chooseFile);
+    file.addEventListener('change', chooseFile);
     sourcePanel.append(element('h2', '', '来源'), field('公开菜谱或视频链接', link), field('本地图片、视频或字幕', file),
-      field('补充文字', notes), element('p', 'muted', '准备链接时会访问该公开来源。内容在你点击发送后才会交给 OpenAI。'), inspect, feedback);
+      selected, field('补充文字', notes), element('p', 'muted', '准备链接时会访问该公开来源。内容在你点击发送后才会交给 OpenAI。'), inspect, feedback);
 
-    function draftActions(value, label) {
+    function draftActions(preview, value, label, busy) {
+      const open = (targetId) => {
+        const current = state.current;
+        if (!layout.isConnected || current.busy || current.prepared !== preview ||
+            (value !== current.result && value !== current.prepared.direct)) return;
+        ctx.openRecipeDraft(value, targetId, () => state.consume(preview, value));
+      };
       const controls = element('div', 'ai-actions');
-      controls.append(button(label, 'primary', () => ctx.openRecipeDraft(value)));
+      const create = button(label, 'primary', () => open());
+      create.disabled = busy;
+      controls.append(create);
       if (ctx.data.recipes.length) {
         const target = element('select');
         target.add(new Option('选择要覆盖的现有食谱', ''));
         for (const item of ctx.data.recipes) target.add(new Option(item.title, item.id));
-        const replace = button('打开覆盖草稿', 'secondary', () => ctx.openRecipeDraft(value, target.value));
+        const replace = button('打开覆盖草稿', 'secondary', () => open(target.value));
         replace.disabled = true;
-        target.addEventListener('change', () => { replace.disabled = !target.value; });
+        target.disabled = busy;
+        target.addEventListener('change', () => { replace.disabled = busy || !target.value; });
         controls.append(field('现有食谱', target), replace);
       }
       return controls;
     }
 
     function drawPreview() {
+      if (!layout.isConnected) return;
+      const { input: currentInput, prepared, result, busy, feedback: message } = state.current;
+      if (link.value !== currentInput.url) link.value = currentInput.url;
+      if (notes.value !== currentInput.text) notes.value = currentInput.text;
+      if (file.files.length && file.files[0] !== currentInput.file) file.value = '';
+      selected.hidden = !currentInput.file;
+      selectedFile.textContent = currentInput.file?.name || '';
+      inspect.disabled = busy;
+      feedback.textContent = message;
       output.replaceChildren();
       output.hidden = !prepared;
       if (!prepared) return;
@@ -448,7 +546,7 @@
       output.append(element('p', 'muted', `${sourceKinds[prepared.source.kind]} · ${prepared.source.label}`));
       if (prepared.message) output.append(element('p', 'muted', prepared.message));
       if (prepared.direct) {
-        output.append(element('p', '', '此网页标注了 Recipe 数据，可直接填入草稿。'), draftActions(prepared.direct, '直接用网页数据填入'));
+        output.append(element('p', '', '此网页标注了 Recipe 数据，可直接填入草稿。'), draftActions(prepared, prepared.direct, '直接用网页数据填入', busy));
       }
       if (prepared.text) {
         const display = Object.assign(element('textarea'), { value: prepared.text, readOnly: true, rows: 5 });
@@ -464,29 +562,21 @@
         });
         output.append(element('p', '', `将发送 ${prepared.images.length} 张压缩图片`), images);
       }
-      const send = button('发送给 OpenAI 并识别', 'primary', async () => {
-        if (busy || !configured) return;
-        setBusy(true);
-        send.disabled = true;
-        feedback.textContent = 'OpenAI 正在识别…';
-        try {
-          const raw = await api.aiExtract({ model: currentModel, text: prepared.text, images: prepared.images });
-          result = draftFromModel(raw, prepared.source);
-          feedback.textContent = '已识别，请打开草稿核对。';
-        } catch (error) { feedback.textContent = error.message; }
-        finally { setBusy(false); drawPreview(); }
+      const send = button('发送给 OpenAI 并识别', 'primary', () => {
+        if (layout.isConnected && configured) return state.extract(api, currentModel, prepared);
       });
       send.disabled = busy || !configured;
       output.append(send);
       if (!configured) output.append(element('p', 'muted', '设置 API Key 后可发送给 OpenAI。'));
-      if (result) output.append(element('h3', '', result.title || '还需填写食谱名称'), draftActions(result, '打开新食谱草稿'));
+      if (result) output.append(element('h3', '', result.title || '还需填写食谱名称'), draftActions(prepared, result, '打开新食谱草稿', busy));
     }
+    state.subscribe(drawPreview);
     const initialVersion = credentialVersion;
     api.aiStatus().then((state) => { if (credentialVersion === initialVersion) updateCredential(state); },
       (error) => { if (credentialVersion === initialVersion) credential.textContent = error.message; });
   }
 
-  const ai = { defaultModel, modelId, webURL, source, draftFromModel, nodes, minutesFromDuration, inspectHTML, captionText, prepare, videoFrames, render };
+  const ai = { defaultModel, modelId, webURL, source, draftFromModel, nodes, minutesFromDuration, inspectHTML, captionText, prepare, videoFrames, createState, render };
   if (typeof module !== 'undefined' && module.exports) module.exports = ai;
   else root.GaoAI = Object.freeze(ai);
 })(globalThis);

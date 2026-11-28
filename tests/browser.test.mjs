@@ -117,7 +117,7 @@ try {
     aiDeleteKey: async () => { window.aiConfigured = false; return window.gaoNative.aiStatus(); },
     aiFetch: async (url) => {
       if (url.includes('/slow')) throw new Error('读取公开来源超时。');
-      if (url.endsWith('/track.vtt')) return { url, mime: 'text/vtt', text: 'WEBVTT\\n\\n00:00.000 --> 00:01.000\\n字幕 提醒加入菜叶' };
+      if (url.endsWith('/track.vtt')) return { url, mime: 'text/vtt', text: 'WEBVTT\\n\\nNOTE\\nfixture editor note\\n\\nSTYLE\\n::cue { color: lime; }\\n\\nfixture-cue-id\\n00:00.000 --> 00:01.000\\n字幕 提醒加入菜叶' };
       if (url.endsWith('/watch')) return { url, mime: 'text/html', text: '<main>厨房短片<video><track kind="captions" src="/track.vtt"></video></main>' };
       return { url, mime: 'text/html', text: ${literal(recipeMarkup)} };
     },
@@ -292,6 +292,33 @@ try {
   await clickText('.dialog-actions button', '关闭');
   await closeDialog();
 
+  await clickText('#page-actions button', '粘贴导入');
+  await fill('.recipe-importer textarea', [
+    '# 莲藕小菜', '人数：2', '## 食材', '- 莲藕 1-2 根', '## 步骤', '1. 切莲藕。',
+    '---', '# 蚕豆汤', '人数：4', '## 食材', '- 蚕豆 200 g', '## 步骤', '1. 煮蚕豆。',
+  ].join('\n'));
+  await clickText('.recipe-importer button', '提取到表单');
+  await text('.recipe-importer [role=status]', '第 1 / 2 份');
+  await text('.ai-ingredient-hint', '莲藕 1-2 根');
+  assert.equal(await evaluate(query(ingredient) + '.value'), '莲藕');
+  assert.equal(await evaluate(query(amount) + '.value'), '');
+  await click('#editor button[type=submit]');
+  assert(await evaluate('!JSON.parse(localStorage.getItem("test-library")).recipes.some(item => item.title === "莲藕小菜")'));
+  await fill(amount, '2');
+  await evaluate('(() => { const submit = document.querySelector("#editor button[type=submit]"); submit.click(); submit.click(); })()');
+  await text('.recipe-importer [role=status]', '第 2 / 2 份');
+  assert.equal(await evaluate(query(ingredient) + '.value'), '蚕豆');
+  assert.equal(await evaluate('document.querySelector(".form-basics input[type=number]").value'), '4');
+  assert.equal(await evaluate('JSON.parse(localStorage.getItem("test-library")).recipes.filter(item => item.title === "莲藕小菜").length'), 1);
+  assert(await evaluate('!JSON.parse(localStorage.getItem("test-library")).recipes.some(item => item.title === "蚕豆汤")'));
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  const batch = await evaluate('JSON.parse(localStorage.getItem("test-library")).recipes.filter(item => ["莲藕小菜", "蚕豆汤"].includes(item.title))');
+  assert.deepEqual(batch.map((item) => [item.title, item.servings, item.ingredients[0].name, item.steps]), [
+    ['莲藕小菜', 2, '莲藕', ['切莲藕。']], ['蚕豆汤', 4, '蚕豆', ['煮蚕豆。']],
+  ]);
+  assert.notEqual(batch[0].id, batch[1].id);
+
   const saved = await evaluate('localStorage.getItem("test-library")');
   await evaluate('localStorage.setItem("test-library", "invalid-json")');
   await send('Page.reload');
@@ -423,8 +450,10 @@ try {
   assert.equal(await evaluate('document.querySelector(".ingredient-fields:nth-child(2) label:nth-child(2) input").value'), '');
   await clickText('.dialog-actions button', '取消');
   await closeDialog();
+  await title('AI 导入');
+  await text('.ai-output', '直接用网页数据填入');
+  assert.equal(await evaluate(query(publicLink) + '.value'), 'https://recipes.example/egg?privateQuery=skip');
 
-  await click('[data-page=ai]');
   await fill(key, 'synthetic-fixture-credential-123');
   await fill('.ai-card:first-child input:not([type=password])', 'vision-fixture');
   await clickText('#workspace button', '保存设置');
@@ -434,14 +463,32 @@ try {
   await fill(publicLink, 'https://recipes.example/slow');
   await clickText('#workspace button', '准备导入内容');
   await text('.ai-card:nth-child(2) .ai-feedback', '超时');
+  const chooseTextFile = () => evaluate('(() => { const transfer = new DataTransfer(); ' +
+    'transfer.items.add(new File(["fixture"], "清除选取.txt", { type: "text/plain" })); ' +
+    'const field = document.querySelector("#workspace input[type=file]"); field.files = transfer.files; ' +
+    'field.dispatchEvent(new Event("change", { bubbles: true })); })()');
+  await chooseTextFile();
+  assert.equal(await evaluate(query(publicLink) + '.value'), '');
+  await clickText('.ai-card:nth-child(2) button', '清除已选文件');
+  assert.equal(await evaluate('document.querySelector("#workspace input[type=file]").files.length'), 0);
+  await chooseTextFile();
   await fill(publicLink, 'https://recipes.example/watch');
   await clickText('#workspace button', '准备导入内容');
   await text('.ai-destination', 'vision-fixture');
-  assert.match(await evaluate('document.querySelector(".ai-output textarea").value'), /字幕 提醒加入菜叶/);
+  const captionPreview = await evaluate('document.querySelector(".ai-output textarea").value');
+  assert.match(captionPreview, /字幕 提醒加入菜叶/);
+  assert.doesNotMatch(captionPreview, /fixture editor note|::cue|fixture-cue-id/);
   assert.equal(await evaluate('window.aiCalls.length'), 0);
   await clickText('.ai-output button', '发送给 OpenAI');
   await text('.ai-output h3', '字幕食谱');
   assert.deepEqual(await evaluate('Object.keys(window.aiCalls[0]).sort()'), ['images', 'model', 'text']);
+  assert.equal(await evaluate('window.aiCalls[0].text'), captionPreview);
+  await clickText('.ai-output button', '打开新食谱草稿');
+  await text('#editor-title', '核对导入食谱草稿');
+  await clickText('.dialog-actions button', '取消');
+  await closeDialog();
+  await text('.ai-output h3', '字幕食谱');
+  assert.equal(await evaluate('window.aiCalls.length'), 1);
 
   await fill(publicLink, '');
   await evaluate(`(async () => {
@@ -477,6 +524,7 @@ try {
   await text('.ai-recipe-source', '盘子.png');
 
   await click('[data-page=ai]');
+  assert(await evaluate('document.querySelector(".ai-output").hidden'));
   const videoFile = fileURLToPath(new URL('./fixtures/synthetic-96x64.webm', import.meta.url));
   const { root: documentNode } = await send('DOM.getDocument');
   const { nodeId: localVideoInput } = await send('DOM.querySelector', { nodeId: documentNode.nodeId, selector: '#workspace input[type=file]' });

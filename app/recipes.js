@@ -5,6 +5,9 @@
   const orders = Object.freeze({
     library: '默认顺序', title: '食谱名称', favorites: '收藏优先', time: '耗时最短', recent: '最近烹饪', frequent: '烹饪次数',
   });
+  const sectionLabel = '(食材(?:清单)?|用料|材料|(?:烹饪)?步骤|做法|制作方法)';
+  const sectionHeading = new RegExp('^' + sectionLabel + '\\s*(?:[:：]\\s*(.*))?$');
+  const hasRecipeSection = new RegExp('^[ \\t]*(?:#{1,6}[ \\t]+)?' + sectionLabel + '[ \\t]*(?:[:：].*)?$', 'm');
 
   function splitNames(value) {
     return value.split(/[、,，;；\n]+/).map((item) => item.trim()).filter(Boolean);
@@ -49,13 +52,20 @@
   }
 
   function pasteIngredient(line) {
+    const number = '(?:(?:[0-9０-９]+\\s+)?[0-9０-９]+\\s*[/⁄／]\\s*[0-9０-９]+|[0-9０-９]*[¼½¾⅐-⅞]|[0-9０-９]*[.．][0-9０-９]+|[0-9０-９]+)';
+    const unit = '(?:千克|公斤|毫升|大勺|小勺|汤匙|茶匙|kg|ml|tbsp|tsp|oz|lb|g|l|克|升|斤|两|个|只|颗|根|片|块|把|撮|勺|袋|杯|瓶|枚|条)';
+    const range = number + '(?:\\s*' + unit + ')?\\s*[-‐‑‒–—−－~～〜至到]\\s*' + number;
+    const ranged = (name, unit) => ({ name: name.trim(), amount: '', unit, hint: line });
     const columns = line.split(/[|｜\t]/).map((part) => part.trim());
     if (columns.length === 3 && columns.every(Boolean)) {
       const [name, amount, unit] = columns;
+      if (new RegExp('^' + range + '$', 'i').test(amount)) return ranged(name, unit);
       return { name, amount, unit };
     }
-    const number = '(?:(?:[0-9０-９]+\\s+)?[0-9０-９]+\\s*[/⁄／]\\s*[0-9０-９]+|[0-9０-９]*[¼½¾⅐-⅞]|[0-9０-９]*[.．][0-9０-９]+|[0-9０-９]+)';
-    const unit = '(?:千克|公斤|毫升|大勺|小勺|汤匙|茶匙|kg|ml|tbsp|tsp|oz|lb|g|l|克|升|斤|两|个|只|颗|根|片|块|把|撮|勺|袋|杯|瓶|枚|条)';
+    const rangeFirst = new RegExp('^' + range + '\\s*(' + unit + ')(?:\\s+|(?=[\\u3400-\\u9fff]))(.+)$', 'i').exec(line);
+    if (rangeFirst) return ranged(rangeFirst[2], rangeFirst[1]);
+    const rangeLast = new RegExp('^(.+?)\\s*[:：]?\\s*' + range + '(?:\\s*(' + unit + ')|\\s+(\\S+))$', 'i').exec(line);
+    if (rangeLast) return ranged(rangeLast[1], rangeLast[2] || rangeLast[3]);
     const nameFirst = new RegExp('^(.+?)\\s*[:：]?\\s*(' + number + ')\\s*(' + unit + ')$', 'i').exec(line);
     if (nameFirst) return { name: nameFirst[1].replace(/[:：]\s*$/, '').trim(), amount: nameFirst[2], unit: nameFirst[3] };
     const amountFirst = new RegExp('^(' + number + ')\\s*(' + unit + ')(?:\\s+|(?=[\\u3400-\\u9fff]))(.+)$', 'i').exec(line);
@@ -66,8 +76,7 @@
     return { name: unmeasured ? unmeasured[1] : line, amount: '', unit: '' };
   }
 
-  function parseRecipeText(value) {
-    if (value.length > 60000) throw new Error('粘贴文本最多可填 60,000 个字。');
+  function parseSingleRecipe(value) {
     const result = { title: '', servings: '', tags: [], tools: [], difficulty: '', minutes: '',
       ingredients: [], steps: [], unresolved: [] };
     const unescape = (text) => text.replace(/\\([\\*#_[\]<>\x60])/g, '$1');
@@ -96,8 +105,7 @@
         }
         continue;
       }
-      const heading = /^(食材(?:清单)?|用料|材料|(?:烹饪)?步骤|做法|制作方法)\s*[:：]?\s*$/.exec(line)
-        || /^(食材(?:清单)?|用料|材料|(?:烹饪)?步骤|做法|制作方法)\s*[:：]\s*(.+)$/.exec(line);
+      const heading = sectionHeading.exec(line);
       if (heading) section = /食材|用料|材料/.test(heading[1]) ? 'ingredients' : 'steps';
       const content = unescape(heading ? heading[2] || '' : line);
       if (!content) continue;
@@ -113,6 +121,30 @@
       throw new Error('每份食谱最多填写 100 种食材和 100 个步骤。');
     }
     return result;
+  }
+
+  function parseRecipeDocuments(value) {
+    if (value.length > 60000) throw new Error('粘贴文本最多可填 60,000 个字。');
+    const documents = [];
+    let current = '';
+    for (const part of value.replace(/\r\n?/g, '\n').split(/(?=^[ \t]*#[ \t]+\S)/m)) {
+      const heading = /^[ \t]*#[ \t]+(.+)$/.exec(part.split('\n', 1)[0])?.[1].trim();
+      const divider = /(?:^|\n)[ \t]*-{3,}[ \t]*\n[ \t\n]*$/.test(current);
+      if (current.trim() && heading && !sectionHeading.test(heading) &&
+          (divider || hasRecipeSection.test(current) && hasRecipeSection.test(part))) {
+        documents.push(current);
+        current = '';
+      }
+      current += part;
+    }
+    documents.push(current);
+    return documents.map(parseSingleRecipe);
+  }
+
+  function parseRecipeText(value) {
+    const documents = parseRecipeDocuments(value);
+    if (documents.length !== 1) throw new Error('检测到多份食谱。请在粘贴导入中逐份核对。');
+    return documents[0];
   }
 
   function makeMarkdown(entries) {
@@ -134,7 +166,7 @@
     }).join('\n\n---\n\n');
   }
 
-  const recipes = { difficulties, orders, splitNames, decodeRecipeFile, orderRecipes, parseRecipeText, makeMarkdown };
+  const recipes = { difficulties, orders, splitNames, decodeRecipeFile, orderRecipes, parseRecipeDocuments, parseRecipeText, makeMarkdown };
   if (typeof module !== 'undefined' && module.exports) module.exports = recipes;
   else root.GaoRecipes = Object.freeze(recipes);
 })(globalThis);

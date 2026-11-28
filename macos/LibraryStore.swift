@@ -52,7 +52,7 @@ final class LibraryStore {
             throw Self.posixError(failure)
         }
         let instanceID = "\(geteuid()).\(metadata.st_dev).\(metadata.st_ino)"
-        if Darwin.flock(opened, LOCK_EX | LOCK_NB) != 0 {
+        if flock(opened, LOCK_EX | LOCK_NB) != 0 {
             let failure = errno
             Darwin.close(opened)
             if failure == EWOULDBLOCK { throw LibraryError.inUse(instanceID) }

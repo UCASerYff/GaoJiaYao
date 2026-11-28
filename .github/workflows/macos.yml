@@ -1,0 +1,36 @@
+name: macOS native verification
+
+on:
+  push:
+    paths:
+      - 'app/**'
+      - 'branding/**'
+      - 'macos/**'
+      - 'scripts/*macos*.sh'
+      - 'VERSION'
+      - 'BUILD'
+      - '.github/workflows/macos.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'branding/**'
+      - 'macos/**'
+      - 'scripts/*macos*.sh'
+      - 'VERSION'
+      - 'BUILD'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Compile ARM64 app and verify the native WebKit workflow
+        run: bash scripts/build-macos.sh --verify-only

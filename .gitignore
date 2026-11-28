@@ -1,0 +1,14 @@
+/dist/
+/Release/
+/handoff/
+/build/
+/.acceptance/
+/windows/build/
+/windows/dist/
+/windows/.acceptance/
+/macos/.build/
+/app/icon.png
+__pycache__/
+*.py[cod]
+.DS_Store
+*.log

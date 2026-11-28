@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>搞佳肴</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="core.js" defer></script>
+  <script src="samples.js" defer></script>
+  <script src="ui.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="工作区">
+      <div class="brand"><img src="icon.png" alt="" width="43" height="43"><span>搞佳肴</span></div>
+      <nav id="navigation" aria-label="页面">
+        <button data-page="recipes" aria-current="page"><span class="nav-mark" aria-hidden="true">▤</span>食谱</button>
+        <button data-page="week"><span class="nav-mark" aria-hidden="true">▦</span>每周菜单</button>
+        <button data-page="shopping"><span class="nav-mark" aria-hidden="true">☑</span>采购单</button>
+      </nav>
+    </aside>
+    <main id="main">
+      <div class="page-head">
+        <div><h1 id="page-title">食谱</h1><p id="page-description"></p></div>
+        <div id="page-actions" class="head-actions"></div>
+      </div>
+      <div id="notice" role="status" aria-live="polite" hidden></div>
+      <section id="workspace" aria-label="页面内容"><p class="loading">正在读取本机资料…</p></section>
+    </main>
+  </div>
+  <dialog id="editor" aria-labelledby="editor-title"></dialog>
+</body>
+</html>

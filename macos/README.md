@@ -1,0 +1,32 @@
+# 搞佳肴 macOS
+
+支持 Apple Silicon 和 macOS 14 及以上。应用标识为 `com.gaoseries.GaoJiaYao`，正式入口为 `/Applications/搞佳肴.app`。资料存放于 `~/Library/Application Support/GaoSeries/GaoJiaYao/library.json`。关闭主窗口后应用仍在菜单栏，点击「打开搞佳肴」恢复窗口，点击「退出搞佳肴」完全退出。
+
+## 编译验证与签名
+
+使用 Apple Silicon Mac 和完整 Xcode，从已登录桌面会话的终端进入仓库根目录执行。
+
+```bash
+bash scripts/build-macos.sh --verify-only
+bash scripts/build-macos.sh --check-signing
+bash scripts/build-macos.sh
+bash scripts/install-macos.sh --no-launch
+```
+
+原生验证会编译 ARM64 主程序、核对版本和资源，并测试资料互斥、采购状态重开、外部修改和损坏资料保护。它还会打开临时 WKWebView，载入示例、从每周菜单生成采购单、核对食材换算与合并、勾选采购项并在重载后复查。临时应用采用 ad hoc 验证签名，验证完成后随测试资料清理。GitHub Actions 的 Mac 任务使用相同入口。
+
+正式构建使用原 Mac 钥匙串中的 Apple Development 身份，Team ID 为 `5G96498KGJ`。发布包采用该开发签名，未经过 Apple 公证。通过签名检查的 `GaoJiaYao-1.00.dmg` 和同名 `.sha256` 位于本仓库的 `Release/`。安装器先校验 SHA-256、架构、版本和签名，升级时原子替换并清理旧程序，再核对资料摘要及两个系统入口。运行安装前先完全退出搞佳肴。默认在核验通过后打开应用，加 `--no-launch` 可单独完成安装。
+
+## 在桌面会话验收
+
+在独立 Mac 用户或独立资料目录运行。体验正式 Finder、Dock 和菜单栏入口时使用签名安装的应用。启动隔离资料需先完全退出已运行实例。
+
+```bash
+qa=$(mktemp -d "${TMPDIR:-/private/tmp}/gaojiayao-qa.XXXXXXXX")
+open -a '/Applications/搞佳肴.app' --args --data-dir "$qa"
+```
+
+1. 核对 Finder 应用图标、Dock、Spotlight 和菜单栏。关闭窗口，从菜单栏和 Dock 重新打开，核对只有一份窗口和一个进程。
+2. 用样例新建并编辑食谱，按名称或食材搜索，收藏，调整人数，再把两个菜单添加到同一周。
+3. 生成采购单，核对兼容单位合并、不同单位保留，勾选一项。从菜单栏退出，按同一命令重新打开，核对食谱、菜单及勾选状态。
+4. 完全退出后，核对隔离目录只包含 `library.json`。删除测试目录前，确认其路径为第一条命令创建的目录。

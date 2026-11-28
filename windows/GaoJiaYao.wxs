@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="$(var.ProductCode)" Name="搞佳肴" Language="2052" Codepage="936" Version="$(var.ProductVersion)"
+           Manufacturer="搞系列" UpgradeCode="57778A46-A6E0-4A38-9149-44A52EE3F579">
+    <Package InstallerVersion="500" Platform="x64" InstallScope="perUser" SummaryCodepage="936" Compressed="yes"/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="low"/>
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="已安装较新的搞佳肴版本。"/>
+    <Condition Message="搞佳肴需要 Windows 10 或 Windows 11 x64。">Installed OR (VersionNT64 AND GAO_WINDOWS_MAJOR = "#10")</Condition>
+    <Condition Message="搞佳肴安装到当前用户。">NOT ALLUSERS</Condition>
+    <Property Id="GAO_WINDOWS_MAJOR">
+      <RegistrySearch Id="WindowsMajor" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentMajorVersionNumber" Type="raw" Win64="yes"/>
+    </Property>
+    <Property Id="GAO_PREVIOUS_LOCATION" Secure="yes">
+      <RegistrySearch Id="PreviousLocation" Root="HKCU" Key="Software\GaoSeries\GaoJiaYao" Name="InstallPath" Type="raw" Win64="yes"/>
+    </Property>
+    <Property Id="INSTALLFOLDER" Secure="yes"/>
+    <SetDirectory Id="INSTALLFOLDER" Value="[GAO_PREVIOUS_LOCATION]" Sequence="both">NOT INSTALLFOLDER AND GAO_PREVIOUS_LOCATION</SetDirectory>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown"/>
+    <Property Id="ARPPRODUCTICON" Value="GaoJiaYao.ico"/>
+    <Icon Id="GaoJiaYao.ico" SourceFile="$(var.Icon)"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="GaoJiaYao">
+          <Component Id="ApplicationFiles" Guid="F4951E20-F09A-42FB-A92D-2D3BD06F5CF7" Win64="yes">
+            <File Id="ApplicationExe" Name="GaoJiaYao.exe" Source="$(var.Binary)"/>
+            <RemoveFolder Id="RemoveInstallFolder" On="uninstall"/>
+            <RegistryValue Root="HKCU" Key="Software\GaoSeries\GaoJiaYao" Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartShortcut" Guid="36FF3D9D-175B-4439-9CED-13F952F6B375" Win64="yes">
+          <Shortcut Id="StartEntry" Name="搞佳肴" Target="[INSTALLFOLDER]GaoJiaYao.exe" WorkingDirectory="INSTALLFOLDER" Icon="GaoJiaYao.ico" IconIndex="0">
+            <ShortcutProperty Key="System.AppUserModel.ID" Value="com.gaoseries.GaoJiaYao"/>
+          </Shortcut>
+          <RegistryValue Root="HKCU" Key="Software\GaoSeries\GaoJiaYao" Name="StartShortcut" Type="integer" Value="1" KeyPath="yes"/>
+        </Component>
+      </Directory>
+      <Directory Id="DesktopFolder">
+        <Component Id="DesktopShortcut" Guid="B25C5B93-B50D-46FF-BD18-E8E5BBBE50BA" Win64="yes">
+          <Shortcut Id="DesktopEntry" Name="搞佳肴" Target="[INSTALLFOLDER]GaoJiaYao.exe" WorkingDirectory="INSTALLFOLDER" Icon="GaoJiaYao.ico" IconIndex="0">
+            <ShortcutProperty Key="System.AppUserModel.ID" Value="com.gaoseries.GaoJiaYao"/>
+          </Shortcut>
+          <RegistryValue Root="HKCU" Key="Software\GaoSeries\GaoJiaYao" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="Application" Title="搞佳肴" Level="1" Absent="disallow">
+      <ComponentRef Id="ApplicationFiles"/>
+      <ComponentRef Id="StartShortcut"/>
+      <ComponentRef Id="DesktopShortcut"/>
+    </Feature>
+    <UIRef Id="WixUI_Common"/>
+    <UI>
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Microsoft YaHei UI" Size="9"/>
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Microsoft YaHei UI" Size="12"/>
+      <TextStyle Id="WixUI_Font_Title" FaceName="Microsoft YaHei UI" Size="10" Bold="yes"/>
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal"/>
+      <DialogRef Id="ErrorDlg"/>
+      <DialogRef Id="FatalError"/>
+      <DialogRef Id="FilesInUse"/>
+      <DialogRef Id="PrepareDlg"/>
+      <DialogRef Id="ProgressDlg"/>
+      <DialogRef Id="ResumeDlg"/>
+      <DialogRef Id="UserExit"/>
+      <Dialog Id="GaoWelcome" Width="370" Height="175" Title="[ProductName] 安装程序">
+        <Control Id="Title" Type="Text" X="20" Y="23" Width="330" Height="23" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}安装搞佳肴 $(var.DisplayVersion)"/>
+        <Control Id="Description" Type="Text" X="20" Y="64" Width="330" Height="36" Transparent="yes" NoPrefix="yes" Text="安装仅适用于当前 Windows 用户。安装和卸载均保留食谱、菜单和采购记录。"/>
+        <Control Id="Install" Type="PushButton" X="238" Y="142" Width="56" Height="18" Text="安装" Default="yes">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="301" Y="142" Width="56" Height="18" Text="取消" Cancel="yes">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return">1</Publish>
+      <InstallUISequence>
+        <Show Dialog="GaoWelcome" Before="ProgressDlg">NOT Installed</Show>
+      </InstallUISequence>
+    </UI>
+  </Product>
+</Wix>

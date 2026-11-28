@@ -22,6 +22,8 @@
 
 API Key 可替换或删除。Windows 用当前用户 DPAPI，macOS 用系统钥匙串。导入稿、模型偏好和来源可以随资料保存在本机。凭据单独由系统保护。公开网页、视频和字幕受地址、重定向、类型、大小和时间限制。面向短视频建议 MP4 或 WebM。本地视频上限 60 MB、20 分钟，公开直链视频上限 30 MiB。
 
+Windows 若检测到系统 DNS 只返回代理的 `198.18.0.0/15` 映射地址，会通过 Cloudflare DNS over HTTPS 查询公开域名，再核对目标地址。该 DNS 查询只含域名和记录类型。 [Cloudflare DNS 查询说明](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/)
+
 ## 安装与资料
 
 | 平台 | 入口 | 资料目录 | 发行目录 |

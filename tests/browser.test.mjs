@@ -477,11 +477,31 @@ try {
   await text('.ai-recipe-source', '盘子.png');
 
   await click('[data-page=ai]');
+  const videoFile = fileURLToPath(new URL('./fixtures/synthetic-96x64.webm', import.meta.url));
+  const { root: documentNode } = await send('DOM.getDocument');
+  const { nodeId: localVideoInput } = await send('DOM.querySelector', { nodeId: documentNode.nodeId, selector: '#workspace input[type=file]' });
+  const beforeVideo = await evaluate('window.aiCalls.length');
+  await send('DOM.setFileInputFiles', { nodeId: localVideoInput, files: [videoFile] });
+  assert.equal(await evaluate('document.querySelector("#workspace input[type=file]").files[0].name'), 'synthetic-96x64.webm');
+  await clickText('#workspace button', '准备导入内容');
+  const videoFrames = await retry(() => evaluate(`(() => {
+    const frames = [...document.querySelectorAll('.ai-frames img')];
+    return frames.length > 1 && frames.every(img => img.naturalWidth === 96 && img.naturalHeight === 64) && frames.map(img => img.src);
+  })()`), 'Edge did not decode multiple 96×64 local video frames.');
+  assert.equal(new Set(videoFrames).size, videoFrames.length);
+  assert.equal(await evaluate('window.aiCalls.length'), beforeVideo);
+  await clickText('.ai-output button', '发送给 OpenAI');
+  await text('.ai-output h3', '画面食谱');
+  const videoRequest = await evaluate('window.aiCalls.at(-1)');
+  assert.deepEqual(Object.keys(videoRequest).sort(), ['images', 'model', 'text']);
+  assert.deepEqual(videoRequest.images, videoFrames);
+  assert(videoRequest.images.every((frame) => frame.startsWith('data:image/jpeg;base64,')));
+
   await clickText('#workspace button', '删除密钥');
   await text('.ai-key-status', '尚未保存密钥');
   assert(!await evaluate('document.body.innerText.includes("synthetic-fixture-credential-123")'));
   assert.deepEqual(runtimeErrors, []);
-  console.log('PASS Edge recipe imports, inventory, cooking, AI webpage/photo/captions, credential masking and editable drafts.');
+  console.log('PASS Edge recipe imports, inventory, cooking, AI webpage/photo/captions/local-video frames, credential masking and editable drafts.');
 } finally {
   socket?.close();
   if (browser?.pid && browser.exitCode === null && browser.signalCode === null) {

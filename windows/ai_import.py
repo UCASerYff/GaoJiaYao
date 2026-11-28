@@ -204,6 +204,9 @@ def parse_target(raw) -> Target:
 
 
 _DENIED_V6 = tuple(ipaddress.ip_network(part) for part in ("64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16"))
+_BENCHMARK = ipaddress.ip_network("198.18.0.0/15")
+_PUBLIC_DNS = "cloudflare-dns.com"
+_PUBLIC_DNS_IPV4 = ipaddress.ip_address("1.1.1.1")
 
 
 def _public_address(value: str):
@@ -274,7 +277,7 @@ def _host_addresses(target: Target, resolver, deadline: float) -> list[tuple]:
     return addresses
 
 
-def pin_addresses(target: Target, resolver, deadline: float) -> list[tuple]:
+def pin_addresses(target: Target, resolver, deadline: float, fallback=None) -> list[tuple]:
     try:
         literal = ipaddress.ip_address(target.host)
     except ValueError:
@@ -285,6 +288,9 @@ def pin_addresses(target: Target, resolver, deadline: float) -> list[tuple]:
             return [(socket.AF_INET, (str(ip), target.port), ip)]
         return [(socket.AF_INET6, (str(ip), target.port, 0, 0), ip)]
     addresses = _host_addresses(target, resolver, deadline)
+    if fallback is not None and all(ip in _BENCHMARK for _, _, ip in addresses):
+        # A DNS proxy may return only unroutable Fake-IP placeholders. Never connect to them.
+        addresses = fallback(target, deadline)
     for _, _, ip in addresses:
         _public_address(str(ip))
     return addresses
@@ -393,17 +399,51 @@ def _source_text(raw: bytes, content_type: str) -> str:
     return raw.decode(encoding, errors="replace")
 
 
+def _public_dns(source: Target, deadline: float, transport=_request_pinned) -> list[tuple]:
+    deadline = time.monotonic() + _remaining(deadline, 10)
+    addresses = [(socket.AF_INET, (str(_PUBLIC_DNS_IPV4), 443), _PUBLIC_DNS_IPV4)]
+    message = "本机未取得可验证的公开地址。可改用本地文件、截图或补充文字。"
+    try:
+        for code, family in ((1, socket.AF_INET), (28, socket.AF_INET6)):
+            path = f"/dns-query?name={quote(source.host, safe='.-')}&type={code}"
+            target = Target(f"https://{_PUBLIC_DNS}{path}", "https", _PUBLIC_DNS, 443, path)
+            with transport(target, addresses, deadline, "GET", {"Accept": "application/dns-json",
+                    "Accept-Encoding": "identity", "Connection": "close"}) as response:
+                if response.status != 200:
+                    raise ImportFailure(message)
+                answer = json.loads(_body(response, 65536, deadline))
+            question = answer["Question"][0]
+            if (answer["Status"] != 0 or answer.get("TC") or question["type"] != code
+                    or question["name"].rstrip(".").lower() != source.host):
+                raise ImportFailure(message)
+            resolved = []
+            for item in answer.get("Answer", []):
+                if item["type"] != code:
+                    continue
+                ip = _public_address(item["data"])
+                if ip.version != (4 if family == socket.AF_INET else 6):
+                    raise ImportFailure(message)
+                pin = (str(ip), source.port) if family == socket.AF_INET else (str(ip), source.port, 0, 0)
+                resolved.append((family, pin, ip))
+            if resolved:
+                return resolved
+    except (ImportFailure, OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, http.client.HTTPException):
+        raise ImportFailure(message) from None
+    raise ImportFailure(message)
+
+
 class PublicFetcher:
-    def __init__(self, resolver=resolve_dns, transport=request_public):
+    def __init__(self, resolver=resolve_dns, transport=request_public, fallback=None):
         self._resolver = resolver
         self._transport = transport
+        self._fallback = _public_dns if fallback is None and resolver is resolve_dns else fallback
 
     def fetch(self, url) -> dict:
         target = parse_target(url.strip(" ") if isinstance(url, str) else url)
         deadline = time.monotonic() + SOURCE_TIME
         try:
             for redirect in range(5):
-                addresses = pin_addresses(target, self._resolver, deadline)
+                addresses = pin_addresses(target, self._resolver, deadline, self._fallback)
                 with self._transport(target, addresses, deadline) as response:
                     if response.status in (301, 302, 303, 307, 308):
                         location = response.getheader("Location")

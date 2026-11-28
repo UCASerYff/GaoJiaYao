@@ -13,7 +13,7 @@ if [[ "$mode" != --verify-only ]]; then
     check_identity
 fi
 if [[ "$mode" == --check-signing ]]; then
-    printf '%s\n' "Apple Development 签名身份可用，Team $team_id。"
+    printf 'Apple Development 签名身份可用，Team %s。\n' "$team_id"
     exit 0
 fi
 read_version
@@ -60,7 +60,7 @@ if [[ "$mode" == --verify-only ]]; then
         "$project/macos/TestRecipeAI.swift" "${ai_frameworks[@]}" -o "$work/TestRecipeAI"
     "$work/TestRecipeAI" "$work"
     "$app/Contents/MacOS/$executable" --data-dir "$work/NativeSmoke" --native-smoke
-    printf '%s\n' "macOS ARM64 原生构建核验通过，V$version，构建 $build。"
+    printf 'macOS ARM64 原生构建核验通过，V%s，构建 %s。\n' "$version" "$build"
     exit 0
 fi
 

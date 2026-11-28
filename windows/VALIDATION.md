@@ -1,21 +1,20 @@
-# 搞佳肴 V1.01 Windows 验收
+# 搞佳肴 V1.02 Windows 验收
 
-2026-11-28 在本机 Windows 11 x64 和 Explorer 会话验收构建 2。Windows Installer 从 `1.00+1` 原位升级为 `1.01+2`，保留 `D:\GaoSeries\GaoJiaYao` 和默认资料状态。正式 EXE 与通过候选测试的 EXE 摘要一致。
+2026-11-28 在 Windows 11 x64 和实际 Explorer 会话验证构建 3。Windows Installer 从 `1.01+2` 原位升级为 `1.02+3`，保留 `D:\GaoSeries\GaoJiaYao` 和默认资料状态。
 
 | 文件 | SHA-256 |
 | --- | --- |
-| `GaoJiaYao-Windows-1.01-build2-x64.msi` | `c1073be86f95759007210793387371b3be3efa5b0315575e27327b36a09ab0b8` |
-| 已安装 `GaoJiaYao.exe` | `898d0992f24480cab70939b1b9d5e94ffdb800339e989bb606eb1a93e1be32bf` |
+| `GaoJiaYao-Windows-1.02-build3-x64.msi` | `1d1f0a0c466ac6e602b229c2815b757ac4cc0a1367e05a2f0d7670f78330da29` |
+| 已安装 `GaoJiaYao.exe` | `734f912e6bb6d55ab89927f05b4a0ba8c21caaa15bd1648f218170bf883a161d` |
 
-真实 WebView2 验收使用独立目录和合成资料。载入示例后，番茄合并为 800 g，鸡蛋 7 个和 100 g 分列。按三人份加入菜谱后，合计番茄 1175 g。勾选后重启仍保持原状态。旧格式首次只读时原文保持不变，首次保存升级为新版格式，菜单和采购记录继续保留。验收还覆盖关窗驻留、托盘和重复启动唤起同一窗口、完全退出、同时运行两个计时器、恢复后正确显示到时状态，以及烹饪记录、库存确认和撤销后的重启复查。
+运行 `node windows/smoke-installed.mjs D:\GaoSeries\GaoJiaYao\GaoJiaYao.exe`，使用隔离资料和合成凭据。旧版食谱、每周菜单、采购勾选、库存扣除和撤销、烹饪历史、双计时器、关窗和重启全部复验。AI 密钥经过两次录入、固定遮罩、密文存储、重启读回和删除。合成密钥和请求正文均不写入诊断日志。
 
-| 入口 | 主机 150% 缩放下的复验 |
+| 入口 | 150% 缩放下的复验 |
 | --- | --- |
-| EXE | PE 保留 20 帧，16–256 px。资源字节与新版 ICO 逐帧一致，Windows Shell 和 User32 在 20 个尺寸取回一致的像素。 |
-| 任务栏窗口 | 安装后的实际 `WM_GETICON` 小图 24×24，大图 48×48，与对应源帧一致。 |
-| 通知区域 | 正式程序在真实 Explorer 注册。用同一个托盘实现核对实际传入系统的 HICON 为 24×24，像素与源帧一致。 |
-| 安装器 | 开始菜单和桌面均使用此 MSI 安装的新版完整 ICO。系统安装缓存中的 ICO 与源文件逐字节一致。 |
-| 开始菜单 | 实际 `.lnk` 核对了安装目标和 `com.gaoseries.GaoJiaYao`。从入口取回 16、24、32、48、60、72、84、96 px 原生图标，像素均与源帧一致。 |
-| 桌面 | 独立核对实际 `.lnk` 到正式 EXE 和同一应用标识。直接从该快捷方式提取同样的 8 个原生尺寸，包含本次的 72×72，像素均与源帧一致。 |
+| EXE | PE 保留 20 帧，16–256 px，与源 ICO 一致。 |
+| 任务栏窗口 | 真实 `WM_GETICON` 小图 24×24，大图 48×48，与对应源帧一致。 |
+| 通知区域 | 正式程序在真实 Explorer 注册，两次 HICON 验证用同一个托盘实现，通知图标 24×24 与源帧一致。 |
+| 安装器 | 开始菜单和桌面快捷方式的缓存 ICO 随本 MSI 更新。 |
+| 开始菜单与桌面 | 两个真实 `.lnk` 分别核对目标、新 ICO 和 Shell 原生像素。桌面保留 48、60、72、84、96 px 帧。 |
 
-MSI 及 EXE 未做 Authenticode 签名。Windows 10 未单独实机验收。 [图标前后对照](../branding/Icon-comparison.png)
+MSI 和 EXE 未做 Authenticode 签名。没有单独使用 Windows 10 设备。 [深浅背景原尺寸对照](../branding/Icon-comparison.png)

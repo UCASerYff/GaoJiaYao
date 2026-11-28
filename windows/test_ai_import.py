@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from ai_import import (AIImport, CredentialStore, FETCH_TYPES, ImportFailure, OpenAIExtractor, PublicFetcher, RECIPE_SCHEMA,
-                       _dpapi, _request_body, connect_pinned, credential_path, parse_target, request_provider)
+                       _dpapi, _public_dns, _request_body, connect_pinned, credential_path, parse_target, request_provider)
 
 
 SECRET = 'unit-test-only-api-key'
@@ -145,6 +145,30 @@ class PublicFetcherTests(unittest.TestCase):
             with self.assertRaisesRegex(ImportFailure, '地址不符'):
                 connect_pinned([route], time.monotonic() + 1)
             connection.close.assert_called_once()
+
+    def test_fake_ip_fallback_fixed_https_resolver_validates_public_answers(self):
+        def synthetic(host, port, timeout):
+            ip = '198.18.0.6' if host == 'first.example' else '10.0.0.1'
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', (ip, port))]
+
+        query = []
+
+        @contextmanager
+        def dns(target, pins, deadline, method, headers):
+            query.append((target.host, target.request_path, pins[0][1], method, headers['Accept']))
+            yield Response(content=json.dumps({'Status': 0, 'Question': [{'name': 'first.example.', 'type': 1}],
+                'Answer': [{'type': 1, 'data': IPV4}]}).encode())
+
+        url = 'https://first.example/'
+        visits = []
+        fetch = PublicFetcher(synthetic, source_transport({url: Response(headers={'Content-Type': 'text/plain'}, content=b'yes')}, visits),
+                              lambda target, deadline: _public_dns(target, deadline, dns))
+        self.assertEqual(fetch.fetch(url)['text'], 'yes')
+        self.assertEqual(query, [('cloudflare-dns.com', '/dns-query?name=first.example&type=1', ('1.1.1.1', 443), 'GET', 'application/dns-json')])
+        self.assertEqual(visits[0][1][0][1], (IPV4, 443))
+        with self.assertRaises(ImportFailure):
+            fetch.fetch('https://second.example/')
+        self.assertEqual(len(query), 1)
 
     def test_video_images_and_subtitles_are_bounded_and_typed(self):
         url = 'https://first.example/'

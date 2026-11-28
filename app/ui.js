@@ -6,6 +6,7 @@
   const editor = byId('editor');
   const pages = {
     recipes: ['食谱', ''],
+    ai: ['AI 导入', '从公开链接、本地图片或视频生成可编辑的食谱草稿。'],
     ideas: ['今天吃什么', '用库存、可用时间和标签筛选菜谱。'],
     week: ['每周菜单', '安排每天的三餐，选入采购单的菜单会按人数汇总。'],
     shopping: ['采购单', '同种食材按兼容单位合并。勾选后会保留已购数量。'],
@@ -81,7 +82,9 @@
         if (!reply?.ok) throw new Error(reply?.error || '本机资料操作失败。');
         return reply.value;
       };
-      return { load: () => invoke('load'), save: (json) => invoke('save', json), copy: (text) => invoke('copy_text', text) };
+      return { load: () => invoke('load'), save: (json) => invoke('save', json), copy: (text) => invoke('copy_text', text),
+        aiStatus: () => invoke('ai_status'), aiSetKey: (key) => invoke('ai_set_key', key), aiDeleteKey: () => invoke('ai_delete_key'),
+        aiFetch: (url) => invoke('ai_fetch', url), aiExtract: (request) => invoke('ai_extract', request) };
     };
     if (window.pywebview?.api?.load) return Promise.resolve(resolveWindows());
     return new Promise((resolve, reject) => {
@@ -123,9 +126,14 @@
   window.gaoFlushPending = async () => { await pending; };
 
   function featureContext() {
-    return { core, get data() { return data; }, element, button, field, input, editDialog, empty, persist, render, workspace,
+    return { core, api: native, get data() { return data; }, element, button, field, input, editDialog, empty, persist, render, workspace,
       actions: byId('page-actions'), week, weekNav, setPage, id, shareText, startCooking,
-      photo: GaoMedia.photo, notice: showNotice, chooseRecipe: (recipeId) => {
+      photo: GaoMedia.photo, notice: showNotice, openRecipeDraft: (draft, targetId) => {
+        const existing = targetId ? data.recipes.find((item) => item.id === targetId) : undefined;
+        if (targetId && !existing) { showNotice('原食谱已不存在。', true); return; }
+        setPage('recipes');
+        editRecipe(existing, { draft });
+      }, chooseRecipe: (recipeId) => {
         selectedRecipe = recipeId;
         previewServings = undefined;
         favorites = false;
@@ -186,6 +194,7 @@
     byId('page-actions').replaceChildren();
     if (!data) return;
     if (page === 'recipes') renderRecipes();
+    else if (page === 'ai') GaoAI.render(featureContext());
     else if (page === 'week') renderWeek();
     else if (page === 'shopping') GaoPantry.renderShopping(featureContext());
     else if (page === 'inventory') GaoPantry.renderInventory(featureContext());
@@ -195,7 +204,8 @@
 
   function renderRecipes() {
     const actions = byId('page-actions');
-    actions.append(button('粘贴导入', 'secondary', () => editRecipe(undefined, { paste: true })),
+    actions.append(button('AI 导入', 'secondary', () => setPage('ai')),
+      button('粘贴导入', 'secondary', () => editRecipe(undefined, { paste: true })),
       button('新建食谱', 'primary', () => editRecipe()));
     if (!data.recipes.length) {
       const demo = button('载入示例', 'secondary', async () => {
@@ -355,6 +365,10 @@
     const steps = element('ol', 'steps');
     for (const step of entry.steps) steps.append(element('li', '', step));
     detail.replaceChildren(header);
+    if (entry.source) {
+      const provenance = [entry.source.label, entry.source.url].filter(Boolean).join(' · ');
+      if (provenance) detail.append(element('p', 'muted ai-recipe-source', `来源 ${provenance}`));
+    }
     if (entry.cover) detail.append(cover);
     if (metadata.children.length) detail.append(metadata);
     if (tools.textContent) detail.append(tools);
@@ -463,21 +477,25 @@
 
   function personInput(value) { return input(value, { type: 'number', min: 1, max: 100, required: true }); }
 
-  function editRecipe(entry, { variant = false, paste = false } = {}) {
+  function editRecipe(entry, { variant = false, paste = false, draft } = {}) {
     const savedEntry = variant ? undefined : entry;
-    const { form, body, save, showError } = editDialog(variant ? '复制食谱变体' : entry ? '编辑食谱' : paste ? '粘贴导入食谱' : '新建食谱');
+    const caption = draft ? (entry ? '覆盖前核对食谱草稿' : '核对导入食谱草稿') :
+      variant ? '复制食谱变体' : entry ? '编辑食谱' : paste ? '粘贴导入食谱' : '新建食谱';
+    const { form, body, save, showError } = editDialog(caption);
+    if (draft && entry) save.textContent = '覆盖并保存';
+    const initial = draft || entry;
     const basics = element('div', 'form-basics');
-    const initialTitle = variant ? entry.title.slice(0, 96) + '（变体）' : entry?.title || '';
+    const initialTitle = variant ? entry.title.slice(0, 96) + '（变体）' : initial?.title || '';
     const title = input(initialTitle, { required: true, maxLength: 100 });
-    const servings = personInput(entry?.servings || 2);
+    const servings = personInput(draft ? (draft.servings ?? '') : (entry?.servings || 2));
     basics.append(field('食谱名称', title), field('原食谱人数', servings));
     const rows = element('div', 'ingredient-editor');
     const add = button('添加食材', 'secondary', () => addRow({}, true));
-    const steps = Object.assign(element('textarea'), { rows: 5, required: true, value: entry?.steps.join('\n') || '', placeholder: '每行填写一个步骤' });
+    const steps = Object.assign(element('textarea'), { rows: 5, required: true, value: initial?.steps.join('\n') || '', placeholder: '每行填写一个步骤' });
     const metadata = element('div', 'recipe-form-meta');
     const tags = input((entry?.tags || []).join('、'), { maxLength: 820, placeholder: '用顿号或逗号分隔' });
     const tools = input((entry?.tools || []).join('、'), { maxLength: 820, placeholder: '例如 炒锅、菜刀' });
-    const minutes = input(entry?.minutes ?? '', { type: 'number', min: 1, max: 1440, placeholder: '1–1440' });
+    const minutes = input(initial?.minutes ?? '', { type: 'number', min: 1, max: 1440, placeholder: '1–1440' });
     const difficulty = element('select');
     difficulty.add(new Option('未设置', ''));
     for (const [value, label] of Object.entries(GaoRecipes.difficulties)) difficulty.add(new Option(label, value));
@@ -546,11 +564,18 @@
       const remove = button('×', 'secondary narrow remove-ingredient', () => { row.remove(); add.disabled = false; });
       remove.setAttribute('aria-label', '移除此项食材');
       row.append(field('名称', name), field('用量', amount), field('单位', unit), remove);
+      if (item.hint) row.append(element('p', 'muted ai-ingredient-hint', `原文 ${item.hint}`));
       rows.append(row);
       add.disabled = rows.children.length === 100;
       if (focus) name.focus();
     }
-    for (const item of entry?.ingredients || [{}]) addRow(item);
+    for (const item of initial?.ingredients.length ? initial.ingredients : [{}]) addRow(item);
+    const provenance = initial?.source;
+    const sourceFields = element('div', 'form-basics ai-source-fields');
+    const sourceLabel = input(provenance?.label || '', { maxLength: 160 });
+    const sourceLink = input(provenance?.url || '', { type: 'url', maxLength: 2048 });
+    if (provenance) sourceFields.append(field('来源名称', sourceLabel), field('来源链接', sourceLink));
+    if (draft) body.append(element('p', 'muted', entry ? `保存将覆盖「${entry.title}」。请核对数值、单位和步骤后再保存。` : '请核对识别结果并补齐空白。保存后才会加入食谱库。'));
     let pasteInput;
     if (paste) {
       const importer = element('section', 'recipe-importer');
@@ -602,7 +627,9 @@
       }), feedback);
       body.append(importer);
     }
-    body.append(basics, metadata, element('h3', '', '食材'), rows, add, field('步骤', steps), coverFields);
+    body.append(basics, metadata);
+    if (provenance) body.append(sourceFields);
+    body.append(element('h3', '', '食材'), rows, add, field('步骤', steps), coverFields);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (loadingCover || save.disabled) return;
@@ -615,6 +642,7 @@
         const next = core.recipe({ id: savedEntry?.id || id(), title: title.value, servings: servings.value,
           favorite: savedEntry?.favorite || false, tags: GaoRecipes.splitNames(tags.value), tools: GaoRecipes.splitNames(tools.value),
           minutes: minutes.value, difficulty: difficulty.value, cover, ingredients,
+          source: provenance ? { kind: provenance.kind, label: sourceLabel.value, url: sourceLink.value } : undefined,
           steps: steps.value.split(/\r?\n/).filter((line) => line.trim()) });
         const recipes = savedEntry ? data.recipes.map((item) => item.id === next.id ? next : item) : [...data.recipes, next];
         save.disabled = true;

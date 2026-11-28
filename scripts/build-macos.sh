@@ -28,14 +28,16 @@ resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources" "$work/cache"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 swift_flags=(-swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 -sdk "$sdk" -module-cache-path "$work/cache")
-sources=("$project/macos/GaoJiaYao.swift" "$project/macos/LibraryStore.swift")
+ai_sources=("$project/macos/RecipeAI.swift" "$project/macos/PublicSource.swift")
+ai_frameworks=(-framework Security -framework CryptoKit -framework CFNetwork)
+sources=("$project/macos/GaoJiaYao.swift" "$project/macos/LibraryStore.swift" "${ai_sources[@]}")
 if [[ "$mode" == --verify-only ]]; then
     swift_flags+=(-D GAO_MAC_VERIFY)
     sources+=("$project/macos/NativeSmoke.swift")
 fi
 xcrun --sdk macosx swiftc "${swift_flags[@]}" \
     "${sources[@]}" \
-    -framework AppKit -framework WebKit -o "$app/Contents/MacOS/$executable"
+    -framework AppKit -framework WebKit "${ai_frameworks[@]}" -o "$app/Contents/MacOS/$executable"
 ditto "$project/app" "$resources/app"
 cp "$project/branding/$executable.icns" "$resources/"
 cp "$project/branding/AppIcon-128.png" "$resources/app/icon.png"
@@ -54,6 +56,9 @@ if [[ "$mode" == --verify-only ]]; then
         "$project/macos/LibraryStore.swift" "$project/macos/TestLibraryStore.swift" \
         -o "$work/TestLibraryStore"
     "$work/TestLibraryStore" "$work"
+    xcrun --sdk macosx swiftc "${swift_flags[@]}" "${ai_sources[@]}" \
+        "$project/macos/TestRecipeAI.swift" "${ai_frameworks[@]}" -o "$work/TestRecipeAI"
+    "$work/TestRecipeAI" "$work"
     "$app/Contents/MacOS/$executable" --data-dir "$work/NativeSmoke" --native-smoke
     printf '%s\n' "macOS ARM64 原生构建核验通过，V$version，构建 $build。"
     exit 0

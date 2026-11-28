@@ -17,6 +17,16 @@ enum NativeSmoke {
         do {
             try await wait(browser, "document.querySelector('.welcome button')?.textContent === '载入示例'",
                            "空资料界面及实际本地桥启动")
+            try await require(browser, """
+                const names = ['aiStatus', 'aiSetKey', 'aiDeleteKey', 'aiFetch', 'aiExtract'];
+                if (!names.every(name => typeof window.gaoNative?.[name] === 'function')) return false;
+                try {
+                    await window.gaoNative.aiFetch('http://127.0.0.1/');
+                    return false;
+                } catch (error) {
+                    return String(error?.message ?? error).includes('公开');
+                }
+                """, "AI 本机桥拒绝回环地址")
             _ = try await evaluate(browser, "document.querySelector('.welcome button').click(); return true;")
             try await wait(browser, "document.querySelector('.recipe-layout') && !\(weekMenu).disabled",
                            "样例食谱写入和展示")
@@ -45,7 +55,7 @@ enum NativeSmoke {
                     && \(shoppingSummary)?.textContent.startsWith('已购 1 /');
                 """, "重载后保留同一采购勾选")
             try await verifyCooking(browser)
-            print("通过 Mac 原生 WebKit 功能验证：样例、采购、烹饪进度、计时器与历史重载。")
+            print("通过 Mac 原生 WebKit 功能验证：AI 桥地址保护、样例、采购、烹饪进度、计时器与历史重载。")
             exit(0)
         } catch {
             fail(error.localizedDescription)

@@ -46,8 +46,16 @@ def make_lettering(font_path: Path) -> Image.Image:
     for glyph in glyphs:
         lettering.paste(glyph, ((width - glyph.width) // 2, top))
         top += glyph.height + gap
-    return lettering.resize((round(width * LETTER_HEIGHT / lettering.height), LETTER_HEIGHT),
-                            Image.Resampling.LANCZOS)
+    lettering = lettering.resize((round(width * LETTER_HEIGHT / lettering.height), LETTER_HEIGHT),
+                                 Image.Resampling.LANCZOS)
+    # Thin the strokes while retaining the top and bottom terminals that set the visual height.
+    fade = Image.new("L", (1, LETTER_HEIGHT))
+    fade.putdata([
+        round(195 * max(0, min(1, (min(y, LETTER_HEIGHT - 1 - y) - 16) / 24)))
+        for y in range(LETTER_HEIGHT)
+    ])
+    narrow = lettering.filter(ImageFilter.MinFilter(3))
+    return Image.composite(narrow, lettering, fade.resize(lettering.size, Image.Resampling.NEAREST))
 
 
 def compose(lettering: Image.Image) -> Image.Image:

@@ -1,0 +1,21 @@
+.ai-layout { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(295px, 1.2fr); gap: 16px; align-items: start; }
+.ai-card { display: grid; gap: 12px; min-width: 0; padding: clamp(14px, 2vw, 22px); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.ai-card h2 { font-size: 21px; }
+.ai-output { grid-column: 1 / -1; }
+.ai-card .field textarea { max-width: 100%; resize: vertical; }
+.ai-card input[type=file] { max-width: 100%; }
+.ai-card .muted { line-height: 1.5; }
+.ai-feedback { font-size: .9rem; color: var(--accent); }
+.ai-feedback:empty { display: none; }
+.ai-key-status { min-height: 1em; }
+.ai-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.ai-actions .field { min-width: min(12rem, 100%); max-width: 100%; }
+.ai-actions select { max-width: 28rem; }
+.ai-card > button { justify-self: start; }
+.ai-destination { padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--accent-wash); font-weight: 650; }
+.ai-frames { display: flex; flex-wrap: wrap; gap: 8px; }
+.ai-frames img { width: min(10rem, 100%); height: 7rem; object-fit: contain; border-radius: 7px; background: #f3efe4; }
+.ai-ingredient-hint { grid-column: 1 / -1; font-size: .85rem; }
+.ai-recipe-source { font-size: .86rem; }
+@media (max-width: 875px) { .ai-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 540px) { .ai-actions select { max-width: 100%; } }

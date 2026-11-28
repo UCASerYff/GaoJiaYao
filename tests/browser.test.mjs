@@ -95,7 +95,11 @@ try {
 
   await send('Page.enable');
   await send('Runtime.enable');
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.gaoNative = {
+  const recipeMarkup = '<main>公开菜谱的正文<script type="application/ld+json">' + JSON.stringify({ '@graph': [{
+    '@type': ['Thing', 'Recipe'], name: '番茄蒸蛋', recipeYield: '2 人份', totalTime: 'PT20M',
+    recipeIngredient: ['鸡蛋 2 个', '盐'], recipeInstructions: [{ '@type': 'HowToSection', itemListElement: [{ text: '蒸熟。' }] }],
+  }] }) + '</script><script>throw new Error("page source executed")</script></main>';
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.aiCalls = []; window.aiConfigured = false; window.gaoNative = {
     load: async () => localStorage.getItem('test-library'),
     save: async (document) => {
       if (window.rejectNextSave) {
@@ -103,7 +107,28 @@ try {
         throw new Error('模拟写入错误');
       }
       localStorage.setItem('test-library', document);
-    }
+    },
+    aiStatus: async () => ({ configured: window.aiConfigured, masked: window.aiConfigured ? '••••••••' : '' }),
+    aiSetKey: async (words) => {
+      if (words !== 'synthetic-fixture-credential-123') throw new Error('Unexpected synthetic credential.');
+      window.aiConfigured = true;
+      return window.gaoNative.aiStatus();
+    },
+    aiDeleteKey: async () => { window.aiConfigured = false; return window.gaoNative.aiStatus(); },
+    aiFetch: async (url) => {
+      if (url.includes('/slow')) throw new Error('读取公开来源超时。');
+      if (url.endsWith('/track.vtt')) return { url, mime: 'text/vtt', text: 'WEBVTT\\n\\n00:00.000 --> 00:01.000\\n字幕 提醒加入菜叶' };
+      if (url.endsWith('/watch')) return { url, mime: 'text/html', text: '<main>厨房短片<video><track kind="captions" src="/track.vtt"></video></main>' };
+      return { url, mime: 'text/html', text: ${literal(recipeMarkup)} };
+    },
+    aiExtract: async (request) => {
+      window.aiCalls.push(request);
+      if (!window.aiConfigured) throw new Error('未配置密钥。');
+      if (window.aiReturnMalformed) return '{not-json';
+      return JSON.stringify({ title: request.text.includes('字幕') ? '字幕食谱' : request.images.length ? '画面食谱' : '网页食谱',
+        servings: null, minutes: null, ingredients: [{ name: '芝麻', amount: '1/2', unit: '小勺' },
+          { name: '豆腐', amount: null, unit: null }], steps: ['拌匀。'] });
+    },
   };` });
   await view(1180, 820);
   await send('Page.navigate', { url: address });
@@ -271,7 +296,7 @@ try {
   await evaluate('localStorage.setItem("test-library", "invalid-json")');
   await send('Page.reload');
   await text('#workspace', '资料库未打开');
-  assert.equal(await visibleCount('#navigation button:disabled'), 6);
+  assert.equal(await visibleCount('#navigation button:disabled'), 7);
   assert.equal(await evaluate('localStorage.getItem("test-library")'), 'invalid-json');
   await evaluate(`localStorage.setItem("test-library", ${literal(saved)})`);
   await clickText('#workspace button', '重新读取');
@@ -377,8 +402,86 @@ try {
     const layout = await evaluate('({ viewport: innerWidth, content: document.documentElement.scrollWidth })');
     assert(layout.content <= layout.viewport, `${page} overflowed at 300px: ${layout.content}px`);
   }
+
+  await click('[data-page=ai]');
+  const compact = await evaluate('({ viewport: innerWidth, content: document.documentElement.scrollWidth })');
+  assert(compact.content <= compact.viewport, `AI import overflowed at 300px: ${compact.content}px`);
+  await view(1000, 850);
+  await text('.ai-key-status', '尚未保存密钥');
+  const key = '#workspace input[type=password]';
+  const publicLink = '#workspace input[type=url]';
+  await fill(publicLink, 'https://recipes.example/egg?privateQuery=skip');
+  await clickText('#workspace button', '准备导入内容');
+  await text('.ai-destination', 'OpenAI API · 模型 gpt-5.4-mini');
+  assert(await evaluate('[...document.querySelectorAll(".ai-output button")].find(b => b.textContent.includes("发送给 OpenAI")).disabled'));
+  assert.equal(await evaluate('window.aiCalls.length'), 0);
+  await clickText('.ai-output button', '直接用网页数据填入');
+  await text('#editor-title', '核对导入食谱草稿');
+  assert.equal(await evaluate('document.querySelector("#editor .form-basics input").value'), '番茄蒸蛋');
+  assert.equal(await evaluate('document.querySelector("#editor .recipe-form-meta input[type=number]").value'), '20');
+  assert.equal(await evaluate('document.querySelector("#editor .ai-source-fields input[type=url]").value'), 'https://recipes.example/egg');
+  assert.equal(await evaluate('document.querySelector(".ingredient-fields:nth-child(2) label:nth-child(2) input").value'), '');
+  await clickText('.dialog-actions button', '取消');
+  await closeDialog();
+
+  await click('[data-page=ai]');
+  await fill(key, 'synthetic-fixture-credential-123');
+  await fill('.ai-card:first-child input:not([type=password])', 'vision-fixture');
+  await clickText('#workspace button', '保存设置');
+  await text('.ai-key-status', '••••••••');
+  assert.equal(await evaluate('document.querySelector("#workspace input[type=password]").value'), '');
+  assert(!await evaluate('localStorage.getItem("test-library").includes("synthetic-fixture-credential-123")'));
+  await fill(publicLink, 'https://recipes.example/slow');
+  await clickText('#workspace button', '准备导入内容');
+  await text('.ai-card:nth-child(2) .ai-feedback', '超时');
+  await fill(publicLink, 'https://recipes.example/watch');
+  await clickText('#workspace button', '准备导入内容');
+  await text('.ai-destination', 'vision-fixture');
+  assert.match(await evaluate('document.querySelector(".ai-output textarea").value'), /字幕 提醒加入菜叶/);
+  assert.equal(await evaluate('window.aiCalls.length'), 0);
+  await clickText('.ai-output button', '发送给 OpenAI');
+  await text('.ai-output h3', '字幕食谱');
+  assert.deepEqual(await evaluate('Object.keys(window.aiCalls[0]).sort()'), ['images', 'model', 'text']);
+
+  await fill(publicLink, '');
+  await evaluate(`(async () => {
+    const canvas = document.createElement('canvas'); canvas.width = 48; canvas.height = 24;
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = 'teal'; ctx.fillRect(0, 0, 48, 24);
+    const photo = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer(); transfer.items.add(new File([photo], '盘子.png', {type:'image/png'}));
+    const field = document.querySelector('#workspace input[type=file]'); field.files = transfer.files;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await clickText('#workspace button', '准备导入内容');
+  await exists('.ai-frames img');
+  assert.equal(await evaluate('window.aiCalls.length'), 1);
+  await evaluate('window.aiReturnMalformed = true');
+  await clickText('.ai-output button', '发送给 OpenAI');
+  await text('.ai-card:nth-child(2) .ai-feedback', 'JSON');
+  await evaluate('window.aiReturnMalformed = false');
+  await clickText('.ai-output button', '发送给 OpenAI');
+  await text('.ai-output h3', '画面食谱');
+  assert(await evaluate('window.aiCalls.at(-1).images.length === 1 && window.aiCalls.at(-1).images[0].startsWith("data:image/jpeg;base64,")'));
+  await clickText('.ai-output button', '打开新食谱草稿');
+  await text('#editor-title', '核对导入食谱草稿');
+  assert.equal(await evaluate('document.querySelector("#editor .form-basics input[type=number]").value'), '');
+  assert.equal(await evaluate('document.querySelector(".ingredient-fields label:nth-child(3) input").value'), '小勺');
+  assert.equal(await evaluate('document.querySelector(".ingredient-fields:nth-child(2) label:nth-child(3) input").value'), '');
+  await fill('#editor .form-basics input', '核对过的芝麻豆腐');
+  await fill('#editor .form-basics input[type=number]', '2');
+  await fill('.ingredient-fields:nth-child(2) label:nth-child(2) input', '1');
+  await fill('.ingredient-fields:nth-child(2) label:nth-child(3) input', '块');
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  await text('.recipe-detail h2', '核对过的芝麻豆腐');
+  await text('.ai-recipe-source', '盘子.png');
+
+  await click('[data-page=ai]');
+  await clickText('#workspace button', '删除密钥');
+  await text('.ai-key-status', '尚未保存密钥');
+  assert(!await evaluate('document.body.innerText.includes("synthetic-fixture-credential-123")'));
   assert.deepEqual(runtimeErrors, []);
-  console.log('PASS Edge recipe imports and photos, weekly plans, purchases, inventory, cooking, timer recovery, and narrow layouts.');
+  console.log('PASS Edge recipe imports, inventory, cooking, AI webpage/photo/captions, credential masking and editable drafts.');
 } finally {
   socket?.close();
   if (browser?.pid && browser.exitCode === null && browser.signalCode === null) {

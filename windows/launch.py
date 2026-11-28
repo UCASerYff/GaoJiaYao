@@ -11,7 +11,9 @@ from queue import Empty, SimpleQueue
 import sys
 import tempfile
 import time
+from urllib.parse import unquote, urlsplit
 
+from ai_import import AIImport, CredentialStore, credential_path
 import native
 from storage import Library
 
@@ -21,18 +23,38 @@ def error(message: str) -> None:
 
 
 class Desktop:
-    def __init__(self, webview, entry: Path, icon: Path, version: str, instance: native.SingleInstance, library: Library):
+    def __init__(self, webview, entry: Path, icon: Path, version: str, instance: native.SingleInstance, library: Library, ai: AIImport):
         self.commands = SimpleQueue()
         self.stopping = False
         self.waiting_for_save = False
         self.hwnd = None
         self.icons = native.WindowIcons(icon)
         self.tray = native.Tray(instance.name, icon, self.show, self.request_exit)
-        self.window = webview.create_window(f"{native.APP_NAME} V{version}", entry.as_uri(), js_api=library,
+        self._entry_url = entry.as_uri()
+        self._ai = ai
+        self.window = webview.create_window(f"{native.APP_NAME} V{version}", self._entry_url,
                                            width=1220, height=820, min_size=(720, 520),
                                            background_color="#f7f3eb", text_select=True)
         self.window.events.closing += self.closing
-        self.window.expose(self.flush_result, self.copy_text)
+        self.window.events.before_show += self._lock_navigation
+        self.window.expose(library.load, library.save, self.flush_result, self.copy_text)
+
+    def _lock_navigation(self) -> None:
+        browser = self.window.native.webview
+        browser.NavigationStarting += self._reject_navigation
+        if hasattr(browser, "AllowExternalDrop"):
+            browser.AllowExternalDrop = False
+        self.window.expose(self._ai.ai_status, self._ai.ai_set_key, self._ai.ai_delete_key, self._ai.ai_fetch, self._ai.ai_extract)
+
+    def _reject_navigation(self, _sender, event) -> None:
+        def origin(uri):
+            parts = urlsplit(uri)
+            return parts.scheme, parts.netloc.casefold(), os.path.normcase(unquote(parts.path)), parts.query
+
+        try:
+            event.Cancel = origin(str(event.Uri)) != origin(self._entry_url)
+        except (ValueError, UnicodeError):
+            event.Cancel = True
 
     def copy_text(self, text: str) -> dict:
         if not isinstance(text, str) or not text or len(text.encode("utf-8")) > 2_000_000:
@@ -138,7 +160,8 @@ def main() -> int:
             icon = resources / "branding" / "GaoJiaYao.ico"
 
         version = (resources / "VERSION").read_text(encoding="ascii").strip()
-        desktop = Desktop(webview, entry, icon, version, instance, Library(directory))
+        ai = AIImport(CredentialStore(credential_path(directory, identity, args.data_dir is not None)))
+        desktop = Desktop(webview, entry, icon, version, instance, Library(directory), ai)
         try:
             with tempfile.TemporaryDirectory(prefix="GaoJiaYao-webview-", ignore_cleanup_errors=True) as profile:
                 webview.start(desktop.run, gui="edgechromium", private_mode=True, storage_path=profile)

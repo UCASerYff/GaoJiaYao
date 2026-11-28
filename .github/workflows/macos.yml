@@ -32,5 +32,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Compile ARM64 app and verify the native WebKit workflow
+      - name: Compile ARM64 app and verify native storage, AI transport and WebKit
+        env:
+          GAO_VERIFY_PUBLIC_FETCH: '1'
         run: bash scripts/build-macos.sh --verify-only

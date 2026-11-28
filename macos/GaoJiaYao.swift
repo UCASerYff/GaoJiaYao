@@ -36,7 +36,8 @@ private final class MealApplication: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let storage = Result { try LibraryStore(directory: dataDirectory()) }
+        let directory = Result { try dataDirectory() }
+        let storage = directory.flatMap { url in Result { try LibraryStore(directory: url) } }
 #if GAO_MAC_VERIFY
         if smokeMode, case .failure(let error) = storage {
             NativeSmoke.fail(error.localizedDescription)
@@ -63,7 +64,8 @@ private final class MealApplication: NSObject, NSApplicationDelegate {
             return
         }
 
-        let bridge = LibraryBridge(entry: entry, store: storage)
+        let ai = (try? storage.get()).flatMap { _ in try? directory.get() }.map { RecipeAIService(directory: $0) }
+        let bridge = LibraryBridge(entry: entry, store: storage, ai: ai)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "gaoLibrary")
@@ -109,6 +111,10 @@ private final class MealApplication: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ application: NSApplication) -> Bool {
         false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        PinnedCurl.stopAll()
     }
 
     func applicationShouldHandleReopen(_ application: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -247,7 +253,12 @@ private final class LibraryBridge: NSObject, WKNavigationDelegate, WKUIDelegate,
                 value: Object.freeze({
                     load: () => port.postMessage({ operation: "load" }),
                     save: json => port.postMessage({ operation: "save", json }),
-                    copy: text => port.postMessage({ operation: "copy", text })
+                    copy: text => port.postMessage({ operation: "copy", text }),
+                    aiStatus: () => port.postMessage({ operation: "ai_status" }),
+                    aiSetKey: key => port.postMessage({ operation: "ai_set_key", key }),
+                    aiDeleteKey: () => port.postMessage({ operation: "ai_delete_key" }),
+                    aiFetch: url => port.postMessage({ operation: "ai_fetch", url }),
+                    aiExtract: input => port.postMessage({ operation: "ai_extract", input })
                 })
             });
         })();
@@ -255,10 +266,12 @@ private final class LibraryBridge: NSObject, WKNavigationDelegate, WKUIDelegate,
 
     private let entry: URL
     private let store: Result<LibraryStore, Error>
+    private let ai: RecipeAIService?
 
-    init(entry: URL, store: Result<LibraryStore, Error>) {
+    init(entry: URL, store: Result<LibraryStore, Error>, ai: RecipeAIService?) {
         self.entry = entry.standardizedFileURL.resolvingSymlinksInPath()
         self.store = store
+        self.ai = ai
     }
 
     func userContentController(
@@ -269,6 +282,10 @@ private final class LibraryBridge: NSObject, WKNavigationDelegate, WKUIDelegate,
         guard message.frameInfo.isMainFrame, isEntry(message.frameInfo.request.url),
               let request = message.body as? [String: Any], let operation = request["operation"] as? String else {
             replyHandler(nil, "资料请求无效。")
+            return
+        }
+        if operation.hasPrefix("ai_") {
+            handleAI(operation, request: request, reply: replyHandler)
             return
         }
         do {
@@ -294,6 +311,44 @@ private final class LibraryBridge: NSObject, WKNavigationDelegate, WKUIDelegate,
         }
     }
 
+    private func handleAI(_ operation: String, request: [String: Any],
+                          reply: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard let ai else {
+            reply(nil, AIError.keyUnavailable.localizedDescription)
+            return
+        }
+        Task {
+            do {
+                let value: Any
+                switch operation {
+                case "ai_status":
+                    value = try await ai.status().bridgeValue
+                case "ai_set_key":
+                    guard let key = request["key"] as? String, key.utf8.count <= 1024 else { throw AIError.invalidKey }
+                    value = try await ai.setKey(key).bridgeValue
+                case "ai_delete_key":
+                    value = try await ai.deleteKey().bridgeValue
+                case "ai_fetch":
+                    guard let url = request["url"] as? String else { throw AIError.invalidSource }
+                    value = try await ai.fetch(url).bridgeValue
+                case "ai_extract":
+                    guard let input = request["input"] as? [String: Any], let model = input["model"] as? String,
+                          let text = input["text"] as? String, let images = input["images"] as? [String] else {
+                        throw AIError.invalidRequest
+                    }
+                    value = try await ai.extract(AIRecipeInput(model: model, text: text, images: images))
+                default:
+                    throw AIError.invalidRequest
+                }
+                reply(value, nil)
+            } catch let error as AIError {
+                reply(nil, error.localizedDescription)
+            } catch {
+                reply(nil, AIError.apiUnavailable.localizedDescription)
+            }
+        }
+    }
+
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo,
                  completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void) {
@@ -305,7 +360,9 @@ private final class LibraryBridge: NSObject, WKNavigationDelegate, WKUIDelegate,
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.allowedContentTypes = [.image, .plainText, UTType(filenameExtension: "md") ?? .plainText]
+        let textTypes = ["md", "srt", "vtt"].compactMap { UTType(filenameExtension: $0, conformingTo: .text) }
+        let videoTypes = ["webm"].compactMap { UTType(filenameExtension: $0, conformingTo: .movie) }
+        panel.allowedContentTypes = [.image, .plainText, .mpeg4Movie, .quickTimeMovie] + textTypes + videoTypes
         panel.beginSheetModal(for: window) { result in
             completionHandler(result == .OK ? panel.urls : nil)
         }

@@ -2,6 +2,8 @@
 
 支持 Apple Silicon 和 macOS 14 及以上。应用标识为 `com.gaoseries.GaoJiaYao`，正式入口为 `/Applications/搞佳肴.app`。资料存放于 `~/Library/Application Support/GaoSeries/GaoJiaYao/library.json`。关闭主窗口后应用仍在菜单栏，点击「打开搞佳肴」恢复窗口，点击「退出搞佳肴」完全退出。
 
+AI 导入的 OpenAI API 密钥保存在 macOS 钥匙串，每个资料目录独立。确认生成草稿后，选中的文字和 JPEG 图片会发往 OpenAI。公开抓取支持网页、字幕、图片和直链 MP4/WebM。视频在本机选帧，原视频和音频不会发往模型。
+
 ## 编译验证与签名
 
 使用 Apple Silicon Mac 和完整 Xcode，从已登录桌面会话的终端进入仓库根目录执行。
@@ -13,7 +15,7 @@ bash scripts/build-macos.sh
 bash scripts/install-macos.sh --no-launch
 ```
 
-原生验证会编译 ARM64 主程序、核对版本和资源，并测试目录互斥、首版资料升级、外部修改和损坏资料保护。临时 WKWebView 验证每周采购和勾选恢复，烹饪步骤及计时器重开，并登记烹饪历史。临时应用采用 ad hoc 验证签名，验证完成后随测试资料清理。GitHub Actions 的 Mac 任务使用相同入口。
+原生验证会编译 ARM64 主程序、核对版本和资源，并测试目录互斥、首版资料升级、外部修改和损坏资料保护。AI 测试使用临时钥匙串和合成请求，覆盖凭据隔离、公开网址边界、重定向和下载大小。临时 WKWebView 验证 AI 桥的地址保护、每周采购和勾选恢复、烹饪步骤与计时器重开和烹饪历史登记。临时应用采用 ad hoc 验证签名，验证完成后随测试资料清理。GitHub Actions 的 Mac 任务另外读取一次公开示例网址。验证无需真实密钥或 OpenAI 调用。
 
 正式构建使用原 Mac 钥匙串中的 Apple Development 身份，Team ID 为 `5G96498KGJ`。发布包采用该开发签名，未经过 Apple 公证。通过签名检查的 `GaoJiaYao-1.01.dmg` 和同名 `.sha256` 生成在本仓库的 `Release/`。安装器先校验 SHA-256、架构、版本和签名，升级时原子替换并清理旧程序，再核对资料摘要及两个系统入口。运行安装前先完全退出搞佳肴。默认在核验通过后打开应用，加 `--no-launch` 可单独完成安装。
 

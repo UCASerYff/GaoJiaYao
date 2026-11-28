@@ -3,15 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <title>搞佳肴</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="recipes.css">
   <link rel="stylesheet" href="pantry.css">
   <link rel="stylesheet" href="cooking.css">
+  <link rel="stylesheet" href="ai.css">
   <script src="media.js" defer></script>
   <script src="core.js" defer></script>
   <script src="recipes.js" defer></script>
+  <script src="ai.js" defer></script>
   <script src="pantry.js" defer></script>
   <script src="cooking.js" defer></script>
   <script src="samples.js" defer></script>
@@ -23,6 +25,7 @@
       <div class="brand"><img src="icon.png" alt="" width="43" height="43"><span>搞佳肴</span></div>
       <nav id="navigation" aria-label="页面">
         <button data-page="recipes" aria-current="page"><span class="nav-mark" aria-hidden="true">▤</span>食谱</button>
+        <button data-page="ai"><span class="nav-mark" aria-hidden="true">⌑</span>AI 导入</button>
         <button data-page="ideas"><span class="nav-mark" aria-hidden="true">⌁</span>今天吃什么</button>
         <button data-page="week"><span class="nav-mark" aria-hidden="true">▦</span>每周菜单</button>
         <button data-page="shopping"><span class="nav-mark" aria-hidden="true">☑</span>采购单</button>

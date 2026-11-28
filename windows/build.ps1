@@ -33,7 +33,7 @@ function Invoke-Checked([string] $Program, [string[]] $Arguments) {
 }
 
 New-Item -ItemType Directory -Force -Path $build, $staged, $payload, $output | Out-Null
-foreach ($name in 'index.html','core.js','media.js','recipes.js','pantry.js','cooking.js','samples.js','ui.js','style.css','recipes.css','pantry.css','cooking.css') {
+foreach ($name in 'index.html','core.js','media.js','recipes.js','pantry.js','cooking.js','ai.js','samples.js','ui.js','style.css','recipes.css','pantry.css','cooking.css','ai.css') {
     Copy-Item -LiteralPath (Join-Path $root "app\$name") -Destination $staged -Force
 }
 Copy-Item -LiteralPath (Join-Path $root 'branding\AppIcon-128.png') -Destination (Join-Path $staged 'icon.png') -Force

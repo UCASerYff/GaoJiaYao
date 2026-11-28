@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,6 +12,7 @@ assert(binaryPath, 'Pass the built or installed GaoJiaYao.exe path.');
 const binary = resolve(binaryPath);
 const temporary = await mkdtemp(join(tmpdir(), 'GaoJiaYao-smoke-'));
 const library = join(temporary, 'Library');
+const credentials = join(temporary, '.Library-gaojiayao-ai');
 const shellProbe = fileURLToPath(new URL('./smoke-shell.py', import.meta.url));
 const children = [];
 const sockets = [];
@@ -104,6 +105,29 @@ try {
     `Missing ${value} in ${selector}`);
   await text('#workspace', '第一份食谱');
   await retry(() => browser.evaluate('document.querySelector(".brand img").naturalWidth === 128'), 'Missing packaged icon.');
+  await click('[data-page=ai]');
+  await text('.ai-key-status', '尚未保存密钥');
+  assert(await browser.evaluate(`Object.keys(window.pywebview.api).every(name =>
+    ['load', 'save', 'copy_text', 'flush_result', 'ai_status', 'ai_set_key', 'ai_delete_key', 'ai_fetch', 'ai_extract'].includes(name))`));
+  await assert.rejects(access(credentials));
+  const fixtures = ['sk-isolated-smoke-first', 'sk-isolated-smoke-replacement'];
+  const payloads = [];
+  for (const fixture of fixtures) {
+    await fill('.ai-card input[type=password]', fixture);
+    await clickText('.ai-card button', '保存设置');
+    await text('.ai-feedback', 'AI 设置已保存');
+    await text('.ai-key-status', '已保存密钥 ••••••••');
+    const leaves = await readdir(credentials);
+    assert.equal(leaves.length, 1);
+    payloads.push(await readFile(join(credentials, leaves[0])));
+    assert(!fixtures.some((value) => payloads.at(-1).includes(Buffer.from(value))), 'The key appeared in the credential file.');
+    assert(await browser.evaluate('!document.querySelector(".ai-card input[type=password]").value'));
+  }
+  assert(!payloads[0].equals(payloads[1]), 'Replacing the key should rewrite its protected blob.');
+  await assert.rejects(access(library));
+  assert(await browser.evaluate('window.pywebview.api.ai_status().then(r => r.ok && r.value.configured === true && r.value.masked === "••••••••")'));
+  assert(await browser.evaluate('window.pywebview.api.ai_fetch("http://127.0.0.1/").then(r => !r.ok)'));
+  await click('[data-page=recipes]');
   await browser.evaluate('[...document.querySelectorAll("#workspace button")].find(b => b.textContent.includes("载入示例")).click()');
   await text('.recipe-detail h2', '番茄炒蛋');
   await click('[data-page=shopping]');
@@ -173,6 +197,11 @@ try {
   const relaunched = start();
   browser = await connect();
   await element('.recipe-row');
+  await click('[data-page=ai]');
+  await text('.ai-key-status', '已保存密钥 ••••••••');
+  await clickText('.ai-card button', '删除密钥');
+  await text('.ai-key-status', '尚未保存密钥');
+  assert.equal((await readdir(credentials)).length, 0);
   await click('[data-page=shopping]');
   await text(tomato, '1175 g');
   await element(`${tomato}[aria-checked="true"]`);
@@ -260,7 +289,7 @@ try {
   shell('exit');
   assert.equal((await once(cookingReload, 'exit'))[0], 0);
 
-  console.log(JSON.stringify({ valid: true, actualWebView2: true, persistedAfterRestart: true,
+  console.log(JSON.stringify({ valid: true, actualWebView2: true, persistedAfterRestart: true, aiCredentials: true,
     migratedV1: true, cookingHistory: true, timersAfterHide: true, inventoryUndo: true,
     reusedWindow: true, fullExit: true, dpi: native.dpi, windowIcons: native.icons, explorerTrayBounds: native.bounds,
     ...shell('tray-icon') }));

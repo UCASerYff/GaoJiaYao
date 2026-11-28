@@ -123,6 +123,7 @@
       if (entry.difficulty) lines.push('难度：' + difficulties[entry.difficulty]);
       if (entry.tags?.length) lines.push('标签：' + entry.tags.map(escape).join('、'));
       if (entry.tools?.length) lines.push('器具：' + entry.tools.map(escape).join('、'));
+      if (entry.source) lines.push('来源：' + [entry.source.label, entry.source.url].filter(Boolean).map(escape).join(' · '));
       lines.push('', '## 食材', '');
       for (const item of entry.ingredients) {
         lines.push('- ' + [item.name, item.amount, item.unit].map(escape).join(' '));

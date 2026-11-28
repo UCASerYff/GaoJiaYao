@@ -5,6 +5,7 @@
   const firstDate = '0001-01-01';
   const lastDate = '9999-12-31';
   const units = new Map();
+  const ai = () => typeof module !== 'undefined' && module.exports ? require('./ai.js') : root.GaoAI;
   function registerUnit(group, factor, label, aliases) {
     for (const key of aliases) units.set(key, { group, factor: BigInt(factor), label });
   }
@@ -128,6 +129,7 @@
     }
     const media = typeof module !== 'undefined' && module.exports ? require('./media.js') : root.GaoMedia;
     const cover = media.validatePhoto(input.cover);
+    const provenance = input.source === undefined ? undefined : ai().source(input.source);
     return {
       id: identifier(input.id),
       title: string(input.title, '食谱名称', 100),
@@ -136,6 +138,7 @@
       tags: names(input.tags, '标签'),
       tools: names(input.tools, '器具'),
       difficulty,
+      ...(provenance ? { source: provenance } : {}),
       minutes,
       cover,
       ingredients: input.ingredients.map((ingredient) => {
@@ -212,6 +215,7 @@
     });
     const base = { ...emptyLibrary(), recipes, meals, purchases };
     if (data.schema === 1) return base;
+    if (data.aiModel !== undefined) base.aiModel = ai().modelId(data.aiModel);
     const fields = ['stock', 'stockTransactions', 'manualItems', 'shoppingAdjustments', 'cookLogs', 'timers'];
     for (const field of fields) {
       if (!Array.isArray(data[field])) fail('新版资料库缺少必要记录。');
@@ -233,6 +237,7 @@
     return {
       schema: 2, recipes: [], meals: [], purchases: [], stock: [], stockTransactions: [], manualItems: [],
       shoppingAdjustments: [], shoppingOptions: { shortagesOnly: false }, cookLogs: [], cooking: null, timers: [],
+      aiModel: ai().defaultModel,
     };
   }
 

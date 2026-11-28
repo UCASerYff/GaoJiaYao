@@ -57,7 +57,7 @@ check_identity() {
 
 check_signature() {
     local app=$1 detail requirement
-    /usr/bin/codesign --verify --strict --test-requirement "$designated_requirement" "$app"
+    /usr/bin/codesign --verify --strict --test-requirement "=$designated_requirement" "$app"
     detail=$(/usr/bin/codesign -dvv "$app" 2>&1)
     requirement=$(/usr/bin/codesign -d -r- "$app" 2>&1)
     grep -Fxq "TeamIdentifier=$team_id" <<< "$detail" &&

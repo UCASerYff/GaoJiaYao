@@ -109,9 +109,16 @@ final class LibraryStore {
         guard let text = String(data: bytes, encoding: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
               let schema = object["schema"] as? NSNumber,
-              CFGetTypeID(schema) != CFBooleanGetTypeID(), schema.doubleValue == 1,
+              CFGetTypeID(schema) != CFBooleanGetTypeID(), [1.0, 2.0].contains(schema.doubleValue),
               object["recipes"] is [Any], object["meals"] is [Any], object["purchases"] is [Any] else {
             throw LibraryError.invalidLibrary
+        }
+        if schema.doubleValue == 2 {
+            let fields = ["stock", "stockTransactions", "manualItems", "shoppingAdjustments", "cookLogs", "timers"]
+            guard fields.allSatisfy({ object[$0] is [Any] }), object["shoppingOptions"] is [String: Any],
+                  let cooking = object["cooking"], cooking is NSNull || cooking is [String: Any] else {
+                throw LibraryError.invalidLibrary
+            }
         }
         return text
     }

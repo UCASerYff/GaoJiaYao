@@ -164,7 +164,7 @@ dialog::backdrop { background: #25312466; }
   .shell { display: block; }
   .sidebar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 13px; padding: 7px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
   .brand img { width: 30px; height: 30px; }
-  .sidebar nav { display: flex; margin: 0; gap: 2px; }
+  .sidebar nav { display: flex; flex-wrap: wrap; max-width: 100%; margin: 0; gap: 2px; }
   .sidebar nav button { min-height: 32px; width: auto; white-space: nowrap; }
   .nav-mark { display: none; }
   .page-head { flex-wrap: wrap; }

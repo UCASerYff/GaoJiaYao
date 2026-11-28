@@ -1,0 +1,118 @@
+.cook-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(258px, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.cook-main { display: grid; min-width: 0; gap: 18px; }
+.cook-panel {
+  min-width: 0;
+  padding: clamp(16px, 3vw, 28px);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.cook-panel h2, .cook-panel h3, .cook-panel h4 { margin: 0; overflow-wrap: anywhere; }
+.cook-panel p { margin: 0; }
+.cook-step-head, .cook-step-label, .cook-step-progress { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cook-step-head { justify-content: space-between; }
+.cook-step-label h2 { font-size: clamp(17px, 2.15vw, 24px); }
+.cook-step-progress { font-size: 13px; color: var(--muted); }
+.cook-progress { width: 70px; accent-color: var(--accent); }
+.cook-panel .cook-instruction {
+  margin: clamp(18px, 4vw, 36px) 0;
+  font-size: clamp(24px, 3.3vw, 41px);
+  font-weight: 650;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cook-step-ingredients { padding-top: 16px; border-top: 1px solid var(--line); }
+.cook-step-ingredients > p { margin-top: 10px; }
+.cook-ingredient-list, .cook-timer-list, .cook-history-list, .cook-stock-rows {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cook-ingredient-list li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.cook-ingredient-list li strong { font-variant-numeric: tabular-nums; }
+.cook-ingredient-list li .muted { font-size: 12px; }
+.cook-navigation { margin-top: 20px; display: flex; gap: 10px; }
+.cook-navigation > button { min-height: 48px; flex: 1; font-size: 16px; }
+.cook-timer-form {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 9px;
+}
+.cook-timer-form > label:first-child, .cook-timer-form > button { grid-column: 1 / -1; }
+.cook-timer-row {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.cook-timer-row strong { overflow-wrap: anywhere; }
+.cook-timer-row button { min-height: 34px; padding: 4px 7px; }
+.cook-timer-digits {
+  display: block;
+  color: var(--accent);
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cook-timer-digits.finished { font-size: 14px; color: #8c4a15; }
+.cook-timer-status { font-size: 13px; color: #8c4a15; }
+.cook-timer-status:not(:empty) { margin-top: 8px; }
+.cook-history > p { margin-top: 8px; }
+.cook-history-entry {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.cook-history-entry:last-child { padding-bottom: 0; }
+.cook-log-details { display: grid; gap: 6px; min-width: 0; justify-items: start; }
+.cook-log-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cook-log-photo, .cook-photo-preview {
+  max-width: 100%;
+  border-radius: 11px;
+  object-fit: cover;
+}
+.cook-log-photo { width: min(30%, 120px); aspect-ratio: 4 / 3; }
+.cook-photo-preview { width: 160px; aspect-ratio: 4 / 3; }
+.cook-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
+.cook-photo-field, .cook-stock-preview, .cook-stock-output { display: grid; gap: 8px; align-items: start; }
+.cook-photo-field > button, .cook-stock-preview > button { justify-self: start; }
+.cook-stock-output:empty { display: none; }
+.cook-stock-rows { margin: 0; }
+.cook-stock-rows > li { padding: 5px 0; overflow-wrap: anywhere; }
+.cook-consent { margin-top: 3px; font-weight: 650; }
+
+@media (max-width: 840px) {
+  .cook-layout { grid-template-columns: minmax(0, 1fr); }
+  .cook-main { display: contents; }
+  .cook-timers { grid-row: 2; }
+  .cook-timer-form { grid-template-columns: minmax(0, 1fr) 76px 76px auto; }
+  .cook-timer-form > label:first-child, .cook-timer-form > button { grid-column: auto; }
+}
+@media (max-width: 560px) {
+  .cook-timer-form { grid-template-columns: 1fr 1fr; }
+  .cook-timer-form > label:first-child, .cook-timer-form > button { grid-column: 1 / -1; }
+  .cook-form-grid { grid-template-columns: 1fr 1fr; }
+  .cook-form-grid > label:first-child { grid-column: 1 / -1; }
+}

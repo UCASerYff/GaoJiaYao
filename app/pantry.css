@@ -1,0 +1,59 @@
+.pantry-grid, .pantry-ideas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.pantry-section {
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--paper);
+}
+.pantry-section h2, .pantry-shopping-category h2 { font-size: 16px; overflow-wrap: anywhere; }
+.pantry-stock-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.pantry-stock-row, .pantry-shopping-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pantry-stock-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.pantry-stock-info { display: grid; gap: 3px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.pantry-stock-info .muted, .pantry-no-stock { font-size: 12px; }
+.pantry-no-stock { margin-top: 9px; }
+.pantry-stock-row .amount { max-width: 45%; overflow-wrap: anywhere; text-align: right; white-space: normal; }
+.pantry-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.pantry-badge { padding: 2px 6px; border-radius: 5px; background: var(--accent-wash); color: var(--accent); font-size: 12px; }
+.pantry-warning { background: #f8ead7; color: #704513; }
+.pantry-small-control { min-height: 30px; padding: 4px 7px; font-size: 12px; flex: 0 0 auto; }
+.pantry-controls, .pantry-card-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; }
+.pantry-controls { margin-bottom: 13px; }
+.pantry-controls .field { flex: 0 1 154px; max-width: 100%; }
+.pantry-controls .include-meal { padding: 7px 0; }
+.pantry-idea { display: grid; gap: 8px; }
+.pantry-card-head { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+.pantry-card-head .pantry-badge { flex-shrink: 0; }
+.pantry-shortages, .pantry-idea .muted { overflow-wrap: anywhere; }
+.pantry-shortages { color: #6e4929; }
+.pantry-shopping-mode { margin: 0 0 14px; width: fit-content; }
+.pantry-shopping-category { margin-top: 12px; }
+.pantry-shopping-category h2 { margin: 0 0 6px; }
+.pantry-shopping-row .shop-item { flex: 1; min-width: 0; }
+.pantry-shopping-row .amount { max-width: 46%; white-space: normal; overflow-wrap: anywhere; text-align: right; }
+.pantry-hidden-adjustments { margin-top: 12px; }
+.pantry-hidden-adjustments button { margin: 6px 6px 0 0; }
+.pantry-form-columns, .pantry-quantity-fields, .pantry-receipt-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.pantry-receipt-row { align-items: center; border-top: 1px solid var(--line); padding: 9px 0; }
+.pantry-receipt-row .include-meal { align-self: start; padding-top: 8px; overflow-wrap: anywhere; }
+.pantry-receipt-row .include-meal input { flex: 0 0 17px; }
+@media (max-width: 490px) {
+  .pantry-receipt-row, .pantry-form-columns, .pantry-quantity-fields { grid-template-columns: minmax(0, 1fr); }
+  .pantry-shopping-row { column-gap: 4px; }
+  .pantry-shopping-row .shop-item { padding-left: 1px; padding-right: 3px; column-gap: 4px; }
+}

@@ -211,18 +211,174 @@ try {
     await closeDialog();
   }
 
+  await view(680, 760);
+  await clickText('#page-actions button', '粘贴导入');
+  const pasted = [
+    '# 蒜蓉油麦菜', '人数：2', '难度：简单', '耗时：15分钟', '标签：素菜、家常', '器具：炒锅',
+    '## 食材', '- 油麦菜 300g', '- 蒜 2 瓣', '## 步骤', '1. 爆香蒜末。', '2. 倒入油麦菜。',
+  ].join('\n');
+  await evaluate('(() => { const transfer = new DataTransfer(); ' +
+    'transfer.items.add(new File([' + literal(pasted) + '], "fixture.md", { type: "text/markdown" })); ' +
+    'const field = document.querySelector(".recipe-importer input[type=file]"); field.files = transfer.files; ' +
+    'field.dispatchEvent(new Event("change", { bubbles: true })); })()');
+  await text('.recipe-importer [role=status]', '已读取文件');
+  assert.equal(await evaluate('document.querySelector(".recipe-importer textarea").value'), pasted);
+  await fill('.recipe-importer textarea', pasted.replace('家常', '下饭'));
+  await clickText('.recipe-importer button', '提取到表单');
+  assert.equal(await evaluate('document.querySelector(".form-basics input").value'), '蒜蓉油麦菜');
+  await evaluate('(async () => { const canvas = document.createElement("canvas"); canvas.width = 64; canvas.height = 32; ' +
+    'const context = canvas.getContext("2d"); context.fillStyle = "#6d8b54"; context.fillRect(0, 0, 64, 32); ' +
+    'const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png")); const transfer = new DataTransfer(); ' +
+    'transfer.items.add(new File([png], "fixture.png", { type: "image/png" })); const field = document.querySelector(".recipe-form-cover input"); ' +
+    'field.files = transfer.files; field.dispatchEvent(new Event("change", { bubbles: true })); })()');
+  await exists('.recipe-cover-preview:not([hidden])');
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  await text('.recipe-detail h2', '蒜蓉油麦菜');
+  await text('.recipe-meta', '15 分钟');
+  await text('.recipe-meta', '下饭');
+  await text('.recipe-tools', '炒锅');
+  await retry(() => evaluate('document.querySelector(".recipe-cover")?.naturalWidth === 64'),
+    'The compressed cover did not render.');
+  await clickText('.detail-actions button', '复制为变体');
+  assert.equal(await evaluate('document.querySelector(".form-basics input").value'), '蒜蓉油麦菜（变体）');
+  await fill('.form-basics input', '油麦菜快炒');
+  await fill('.recipe-form-meta input[type=number]', '7');
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  await fill('#recipe-search', '炒锅 油麦菜');
+  assert.equal(await visibleCount('.recipe-row'), 2);
+  await evaluate('(() => { const order = document.querySelector(".recipe-controls select"); order.value = "time"; ' +
+    'order.dispatchEvent(new Event("change")); })()');
+  await text('.recipe-list .recipe-row', '油麦菜快炒');
+  await clickText('.recipe-controls button', '多选');
+  await click('.recipe-choice:nth-child(1) input');
+  await click('.recipe-choice:nth-child(2) input');
+  await clickText('.recipe-rail > button', '分享 Markdown');
+  const markdown = await evaluate('document.querySelector("#editor textarea").value');
+  assert.match(markdown, /# 油麦菜快炒/);
+  assert.match(markdown, /# 蒜蓉油麦菜/);
+  assert.doesNotMatch(markdown, /data:image/);
+  await evaluate('Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw new Error("blocked"); } } }); ' +
+    'document.execCommand = () => false;');
+  await click('#editor button[type=submit]');
+  await text('#editor [role=status]', '内容已选中');
+  assert(await evaluate('document.querySelector("#editor textarea").selectionEnd === document.querySelector("#editor textarea").value.length'));
+  await clickText('.dialog-actions button', '关闭');
+  await closeDialog();
+
   const saved = await evaluate('localStorage.getItem("test-library")');
   await evaluate('localStorage.setItem("test-library", "invalid-json")');
   await send('Page.reload');
   await text('#workspace', '资料库未打开');
-  assert.equal(await visibleCount('#navigation button:disabled'), 3);
+  assert.equal(await visibleCount('#navigation button:disabled'), 6);
   assert.equal(await evaluate('localStorage.getItem("test-library")'), 'invalid-json');
   await evaluate(`localStorage.setItem("test-library", ${literal(saved)})`);
   await clickText('#workspace button', '重新读取');
   await exists('.recipe-row');
   assert.equal(await visibleCount('#navigation button:disabled'), 0);
+
+  await view(980, 800);
+  await click('[data-page=inventory]');
+  await clickText('#page-actions button', '添加库存');
+  await fill('#editor .form-body > label input', '番茄');
+  await fill('.pantry-quantity-fields label:nth-child(1) input', '300');
+  await fill('.pantry-quantity-fields label:nth-child(2) input', 'g');
+  await fill('.pantry-quantity-fields label:nth-child(3) input', '350');
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  await text('.pantry-stock-row', '库存偏低');
+  await text('.pantry-stock-row', '300 g');
+
+  await click('[data-page=ideas]');
+  await text('.pantry-ideas', '还需要');
+  await evaluate('(() => { const control = document.querySelector(".pantry-controls select:nth-of-type(1)"); ' +
+    'control.value = "快手"; control.dispatchEvent(new Event("change")); })()');
+  assert(await evaluate('[...document.querySelectorAll(".pantry-idea")].every(card => card.textContent.includes("快手"))'));
+
+  await click('[data-page=shopping]');
+  await text(tomato, '975 g');
+  await click('.pantry-shopping-mode input');
+  await text(tomato, '675 g');
+  await click('.pantry-shopping-mode input');
+  await text(tomato, '975 g');
+  await clickText('#page-actions button', '手动添加');
+  await fill('#editor .form-body > label input', '白芝麻');
+  await fill('.pantry-form-columns label:nth-child(1) input', '1');
+  await fill('.pantry-form-columns label:nth-child(2) input', '包');
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  const sesame = `.shop-item[data-key='["白芝麻","unit:包"]']`;
+  await text(sesame, '1 包');
+  await click('button[aria-label="调整白芝麻采购数量"]');
+  await fill('#editor .form-body > label input', '2');
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  await text(sesame, '2 包');
+  await click(sesame);
+  await exists(`${sesame}[aria-checked="true"]`);
+  await clickText('#page-actions button', '分享');
+  assert.match(await evaluate('document.querySelector("#editor textarea").value'), /- \[x\] 白芝麻 2 包/);
+  await clickText('.dialog-actions button', '关闭');
+  await clickText('#page-actions button', '已购入库');
+  await text('#editor-title', '确认');
+  assert(!await evaluate('JSON.parse(localStorage.getItem("test-library")).stock.some(item => item.name === "白芝麻")'));
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  assert(await evaluate('JSON.parse(localStorage.getItem("test-library")).stock.some(item => item.name === "白芝麻")'));
+  await clickText('#page-actions button', '撤销上次入库');
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  assert(!await evaluate('JSON.parse(localStorage.getItem("test-library")).stock.some(item => item.name === "白芝麻")'));
+
+  await click('[data-page=recipes]');
+  await fill('#recipe-search', '番茄炒蛋');
+  await clickText('.detail-actions button', '开始烹饪');
+  await text('.cook-step-panel', '番茄炒蛋');
+  await text('.cook-step-ingredients', '300 g');
+  await clickText('.cook-navigation button', '下一步');
+  await text('.cook-step-progress', '第 2 步');
+  await fill('.cook-timer-form label:nth-child(1) input', '热锅');
+  await fill('.cook-timer-form label:nth-child(2) input', '0');
+  await fill('.cook-timer-form label:nth-child(3) input', '1');
+  await click('.cook-timer-form button[type=submit]');
+  await text('.cook-timer-list', '热锅');
+  await fill('.cook-timer-form label:nth-child(1) input', '炖煮');
+  await click('.cook-timer-form button[type=submit]');
+  await text('.cook-timer-list', '炖煮');
+  const timers = await evaluate('JSON.parse(localStorage.getItem("test-library")).timers');
+  await send('Page.reload');
+  await exists('.recipe-row');
+  await click('[data-page=cooking]');
+  await text('.cook-step-progress', '第 2 步');
+  await text('.cook-timer-list', '热锅');
+  await text('.cook-timer-list', '炖煮');
+  assert.deepEqual(await evaluate('JSON.parse(localStorage.getItem("test-library")).timers'), timers);
+  await clickText('#page-actions button', '登记本次');
+  await fill('#editor textarea:nth-of-type(1)', '少油更清爽');
+  await evaluate('document.querySelector("#editor .cook-form-grid select").value = "4"');
+  await clickText('.cook-stock-preview button', '预览库存扣除');
+  await text('.cook-stock-output', '可扣 300 g');
+  await click('.cook-consent input');
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  await text('.cook-history', '少油更清爽');
+  await text('.cook-history', '4 / 5 分');
+  await clickText('.cook-history button', '撤销库存扣除');
+  await click('#editor button[type=submit]');
+  await closeDialog();
+  await text('.cook-history', '已撤销库存扣除');
+  await click('[data-page=inventory]');
+  await text('.pantry-stock-row', '300 g');
+
+  await view(300, 760);
+  for (const page of ['inventory', 'ideas', 'cooking']) {
+    await click(`[data-page=${page}]`);
+    const layout = await evaluate('({ viewport: innerWidth, content: document.documentElement.scrollWidth })');
+    assert(layout.content <= layout.viewport, `${page} overflowed at 300px: ${layout.content}px`);
+  }
   assert.deepEqual(runtimeErrors, []);
-  console.log('PASS Edge recipes, serving conversion, weekly menu, purchase persistence, narrow layouts and recovery.');
+  console.log('PASS Edge recipe imports and photos, weekly plans, purchases, inventory, cooking, timer recovery, and narrow layouts.');
 } finally {
   socket?.close();
   if (browser?.pid && browser.exitCode === null && browser.signalCode === null) {

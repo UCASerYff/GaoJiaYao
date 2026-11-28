@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import UniformTypeIdentifiers
 import WebKit
 
 @main
@@ -72,6 +73,7 @@ private final class MealApplication: NSObject, NSApplicationDelegate {
 
         let browser = WKWebView(frame: .zero, configuration: configuration)
         browser.navigationDelegate = bridge
+        browser.uiDelegate = bridge
         self.browser = browser
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1180, height: 770),
@@ -237,14 +239,15 @@ private final class MealApplication: NSObject, NSApplicationDelegate {
 }
 
 @MainActor
-private final class LibraryBridge: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+private final class LibraryBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     static let bootstrap = """
         (() => {
             const port = window.webkit.messageHandlers.gaoLibrary;
             Object.defineProperty(window, "gaoNative", {
                 value: Object.freeze({
                     load: () => port.postMessage({ operation: "load" }),
-                    save: json => port.postMessage({ operation: "save", json })
+                    save: json => port.postMessage({ operation: "save", json }),
+                    copy: text => port.postMessage({ operation: "copy", text })
                 })
             });
         })();
@@ -269,21 +272,42 @@ private final class LibraryBridge: NSObject, WKNavigationDelegate, WKScriptMessa
             return
         }
         do {
-            let library = try store.get()
             if operation == "load" {
-                if let json = try library.load() {
+                if let json = try store.get().load() {
                     replyHandler(json, nil)
                 } else {
                     replyHandler(NSNull(), nil)
                 }
             } else if operation == "save", let json = request["json"] as? String {
-                try library.save(json)
+                try store.get().save(json)
                 replyHandler(NSNull(), nil)
+            } else if operation == "copy", let text = request["text"] as? String, !text.isEmpty, text.utf8.count <= 2_000_000 {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                if pasteboard.setString(text, forType: .string) { replyHandler(NSNull(), nil) }
+                else { replyHandler(nil, "剪贴板暂不可用。") }
             } else {
                 replyHandler(nil, "资料请求无效。")
             }
         } catch {
             replyHandler(nil, error.localizedDescription)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void) {
+        guard frame.isMainFrame, isEntry(frame.request.url), let window = webView.window else {
+            completionHandler(nil)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.allowedContentTypes = [.image, .plainText, UTType(filenameExtension: "md") ?? .plainText]
+        panel.beginSheetModal(for: window) { result in
+            completionHandler(result == .OK ? panel.urls : nil)
         }
     }
 

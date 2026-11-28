@@ -9,7 +9,7 @@ struct TestLibraryStore {
         let library = directory.appendingPathComponent("library.json")
         let alias = root.appendingPathComponent("library-alias")
         let first = #"{"schema":1,"recipes":[{"name":"炒青菜"}],"meals":[],"purchases":[]}"#
-        let next = #"{"schema":1,"recipes":[{"name":"炒青菜"}],"meals":[],"purchases":[{"checked":true}]}"#
+        let next = #"{"schema":2,"recipes":[{"name":"炒青菜"}],"meals":[],"purchases":[{"checked":true}],"stock":[],"stockTransactions":[],"manualItems":[],"shoppingAdjustments":[],"shoppingOptions":{"shortagesOnly":false},"cookLogs":[],"cooking":null,"timers":[]}"#
 
         try withStore(directory) { store in
             try check(try store.load() == nil, "新资料目录应为空")
@@ -31,7 +31,8 @@ struct TestLibraryStore {
         for damaged in [
             Data([0xff]),
             Data("{invalid".utf8),
-            Data(first.replacingOccurrences(of: #""schema":1"#, with: #""schema":2"#).utf8)
+            Data(first.replacingOccurrences(of: #""schema":1"#, with: #""schema":2"#).utf8),
+            Data(next.replacingOccurrences(of: #""schema":2"#, with: #""schema":3"#).utf8)
         ] {
             try damaged.write(to: library, options: .atomic)
             try withStore(directory) { store in

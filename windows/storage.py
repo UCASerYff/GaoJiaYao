@@ -15,9 +15,16 @@ def validate(raw: str) -> None:
 
     data = json.loads(raw, parse_constant=invalid_constant)
     if (not isinstance(data, dict) or type(data.get("schema")) is not int
-            or data["schema"] != 1
+            or data["schema"] not in (1, 2)
             or not all(isinstance(data.get(key), list) for key in ("recipes", "meals", "purchases"))):
         raise ValueError("资料格式无法读取或版本较新。")
+    if data["schema"] == 2:
+        collections = ("stock", "stockTransactions", "manualItems", "shoppingAdjustments", "cookLogs", "timers")
+        cooking = data.get("cooking")
+        if (not all(isinstance(data.get(key), list) for key in collections)
+                or not isinstance(data.get("shoppingOptions"), dict) or "cooking" not in data
+                or (cooking is not None and not isinstance(cooking, dict))):
+            raise ValueError("新版资料库结构不完整。")
 
 
 class Library:

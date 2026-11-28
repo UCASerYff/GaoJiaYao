@@ -17,14 +17,23 @@
 
   function fail(message) { throw new Error(message); }
   function gcd(a, b) {
+    if (a < 0n) a = -a;
+    if (b < 0n) b = -b;
     while (b !== 0n) [a, b] = [b, a % b];
     return a;
   }
   function rational(n, d = 1n) {
+    if (d === 0n) fail('用量的分母不能为零。');
+    if (d < 0n) return rational(-n, -d);
     const divisor = gcd(n, d);
     return { n: n / divisor, d: d / divisor };
   }
   function add(a, b) { return rational(a.n * b.d + b.n * a.d, a.d * b.d); }
+  function subtract(a, b) { return rational(a.n * b.d - b.n * a.d, a.d * b.d); }
+  function compare(a, b) {
+    const delta = a.n * b.d - b.n * a.d;
+    return delta === 0n ? 0 : delta > 0n ? 1 : -1;
+  }
   function scale(a, multiplier, denominator = 1n) {
     return rational(a.n * BigInt(multiplier), a.d * BigInt(denominator));
   }
@@ -48,6 +57,7 @@
   }
 
   function formatQuantity(value) {
+    if (value.n < 0n) return `−${formatQuantity({ n: -value.n, d: value.d })}`;
     if (value.d === 1n) return String(value.n);
     for (let digits = 1; digits <= 3; digits++) {
       const base = 10n ** BigInt(digits);
@@ -85,6 +95,10 @@
   }
   function normalizeText(value) { return value.normalize('NFKC').trim().replace(/\s+/g, ' '); }
   function normalizeKey(value) { return normalizeText(value).toLowerCase(); }
+  function unitInfo(value) {
+    const key = normalizeText(value);
+    return units.get(key.toLowerCase()) || { group: `unit:${key}`, factor: 1n, label: value };
+  }
 
   function recipe(input) {
     if (!input || !Array.isArray(input.ingredients) || !input.ingredients.length || input.ingredients.length > 100) {
@@ -93,11 +107,37 @@
     if (!Array.isArray(input.steps) || !input.steps.length || input.steps.length > 100) {
       fail('请填写 1 到 100 个步骤。');
     }
+    function names(value, caption) {
+      if (value === undefined) return [];
+      if (!Array.isArray(value) || value.length > 20) fail(caption + '最多可填写 20 项。');
+      const seen = new Set();
+      return value.map((item) => string(item, caption, 40)).filter((item) => {
+        const key = normalizeKey(item);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+    const difficulty = input.difficulty ?? '';
+    if (!['', 'easy', 'medium', 'advanced'].includes(difficulty)) fail('请选择有效的难度。');
+    const minutes = input.minutes === '' || input.minutes == null ? null : Number(input.minutes);
+    if (minutes !== null && (
+      (typeof input.minutes !== 'number' && (typeof input.minutes !== 'string' || !/^\d+$/.test(input.minutes))) ||
+      !Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
+      fail('耗时须为 1 到 1440 的整数分钟。');
+    }
+    const media = typeof module !== 'undefined' && module.exports ? require('./media.js') : root.GaoMedia;
+    const cover = media.validatePhoto(input.cover);
     return {
       id: identifier(input.id),
       title: string(input.title, '食谱名称', 100),
       servings: servings(input.servings),
       favorite: bool(input.favorite),
+      tags: names(input.tags, '标签'),
+      tools: names(input.tools, '器具'),
+      difficulty,
+      minutes,
+      cover,
       ingredients: input.ingredients.map((ingredient) => {
         const amount = string(ingredient.amount, '用量', 24);
         quantity(amount);
@@ -151,7 +191,7 @@
   function parseLibrary(json) {
     let data;
     try { data = JSON.parse(json); } catch { fail('资料库内容无法读取。'); }
-    if (!data || data.schema !== 1) fail('资料库版本不受支持。');
+    if (!data || ![1, 2].includes(data.schema)) fail('资料库版本不受支持。');
     if (!Array.isArray(data.recipes) || !Array.isArray(data.meals) || !Array.isArray(data.purchases)) {
       fail('资料库结构不完整。');
     }
@@ -170,15 +210,38 @@
       const { n, d } = decodeChecked(entry.amount);
       return { week: entry.week, key, amount: `${n}/${d}` };
     });
-    return { schema: 1, recipes, meals, purchases };
+    const base = { ...emptyLibrary(), recipes, meals, purchases };
+    if (data.schema === 1) return base;
+    const fields = ['stock', 'stockTransactions', 'manualItems', 'shoppingAdjustments', 'cookLogs', 'timers'];
+    for (const field of fields) {
+      if (!Array.isArray(data[field])) fail('新版资料库缺少必要记录。');
+      base[field] = data[field];
+    }
+    if (!data.shoppingOptions || typeof data.shoppingOptions !== 'object' || Array.isArray(data.shoppingOptions) ||
+        (data.cooking !== null && (!data.cooking || typeof data.cooking !== 'object' || Array.isArray(data.cooking)))) {
+      fail('新版资料库缺少采购选项或烹饪状态。');
+    }
+    base.shoppingOptions = data.shoppingOptions;
+    base.cooking = data.cooking;
+    const cjs = typeof module !== 'undefined' && module.exports;
+    const pantry = cjs ? require('./pantry.js') : root.GaoPantry;
+    const cooking = cjs ? require('./cooking.js') : root.GaoCooking;
+    const normalized = { ...base, ...pantry.validate(base, core) };
+    return cooking.validate(normalized, core) ?? normalized;
   }
-  function emptyLibrary() { return { schema: 1, recipes: [], meals: [], purchases: [] }; }
+  function emptyLibrary() {
+    return {
+      schema: 2, recipes: [], meals: [], purchases: [], stock: [], stockTransactions: [], manualItems: [],
+      shoppingAdjustments: [], shoppingOptions: { shortagesOnly: false }, cookLogs: [], cooking: null, timers: [],
+    };
+  }
 
   function findRecipes(recipes, query, favorites) {
     const tokens = normalizeKey(query).split(' ').filter(Boolean);
     return recipes.filter((entry) => {
       if (favorites && !entry.favorite) return false;
-      const text = normalizeKey([entry.title, ...entry.ingredients.map((item) => item.name), ...entry.steps].join(' '));
+      const text = normalizeKey([entry.title, ...(entry.tags || []), ...(entry.tools || []),
+        ...entry.ingredients.map((item) => item.name), ...entry.steps].join(' '));
       return tokens.every((token) => text.includes(token));
     });
   }
@@ -196,8 +259,7 @@
       if (!plan.included || weekStart(plan.date) !== week) continue;
       const entry = recipes.get(plan.recipeId);
       for (const item of entry.ingredients) {
-        const unitKey = normalizeText(item.unit);
-        const unit = units.get(unitKey.toLowerCase()) || { group: `unit:${unitKey}`, factor: 1n, label: item.unit };
+        const unit = unitInfo(item.unit);
         const key = JSON.stringify([normalizeKey(item.name), unit.group]);
         const amount = scale(quantity(item.amount), unit.factor * BigInt(plan.servings), entry.servings);
         const current = grouped.get(key);
@@ -233,7 +295,8 @@
   }
 
   const core = { slots, firstDate, lastDate, lastWeek, recipe, meal, scaledIngredients, addDays, weekStart, weekDays, dateOf,
-    parseLibrary, emptyLibrary, findRecipes, buildShopping, setPurchased };
+    parseLibrary, emptyLibrary, findRecipes, buildShopping, setPurchased,
+    exact: Object.freeze({ quantity, formatQuantity, rational, add, scale, subtract, compare, unitInfo, normalizeKey, decodeChecked }) };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   else root.GaoCore = Object.freeze(core);
 })(globalThis);

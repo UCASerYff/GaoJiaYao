@@ -76,9 +76,30 @@ test('rejects missing, malformed, duplicate and future-schema data', () => {
   const data = sample();
   assert.deepEqual(roundTrip(data), data);
   assert.throws(() => core.parseLibrary('{'), /无法读取/);
-  assert.throws(() => roundTrip({ ...data, schema: 2 }), /版本/);
+  assert.throws(() => roundTrip({ ...data, schema: 3 }), /版本/);
   assert.throws(() => roundTrip({ ...data, meals: [], purchases: null }), /不完整/);
   assert.throws(() => roundTrip({ ...data, meals: [{ ...data.meals[0], recipeId: 'other' }] }), /无效/);
   assert.throws(() => roundTrip({ ...data, meals: [{ ...data.meals[0], date: '2026-02-31' }] }), /日期/);
   assert.throws(() => roundTrip({ ...data, recipes: [...data.recipes, data.recipes[0]] }), /重复/);
+});
+
+test('opens v1 data without dropping recipes, menu servings or purchases and writes v2', () => {
+  const data = sample();
+  const tomato = rowOf(data, '番茄', 'g');
+  const { recipes, meals, purchases } = core.setPurchased(data, week, tomato.key, true);
+  const originalRecipes = recipes.map(({ id, title, servings, favorite, ingredients, steps }) => ({
+    id, title, servings, favorite, ingredients, steps,
+  }));
+  const original = { schema: 1, recipes: originalRecipes, meals, purchases };
+  const upgraded = roundTrip(original);
+  assert.equal(upgraded.schema, 2);
+  assert.deepEqual(upgraded.recipes.map(({ id, title, servings, favorite, ingredients, steps }) => ({
+    id, title, servings, favorite, ingredients, steps,
+  })), originalRecipes);
+  assert.deepEqual(upgraded.meals, meals);
+  assert.deepEqual(upgraded.purchases, purchases);
+  assert.equal(rowOf(upgraded, '番茄', 'g').checked, true);
+  assert.equal(upgraded.cooking, null);
+  assert.deepEqual(upgraded.stock, []);
+  assert.deepEqual(roundTrip(upgraded), upgraded);
 });

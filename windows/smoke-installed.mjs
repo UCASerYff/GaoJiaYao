@@ -142,7 +142,7 @@ try {
   await click(tomato);
   await element(`${tomato}[aria-checked="true"]`);
   const saved = await readFile(join(library, 'library.json'), 'utf8');
-  assert.equal(JSON.parse(saved).schema, 1);
+  assert.equal(JSON.parse(saved).schema, 2);
   assert.equal(JSON.parse(saved).recipes.length, 5);
   assert.equal(JSON.parse(saved).purchases.length, 1);
   if (screenshot) {
@@ -179,7 +179,89 @@ try {
   assert.equal(await readFile(join(library, 'library.json'), 'utf8'), saved);
   shell('exit');
   assert.equal((await once(relaunched, 'exit'))[0], 0);
+
+  const { recipes, meals, purchases } = JSON.parse(saved);
+  const legacy = JSON.stringify({ schema: 1, meals, purchases, recipes: recipes.map(
+    ({ id, title, favorite, servings, ingredients, steps }) => ({ id, title, favorite, servings, ingredients, steps })) });
+  await writeFile(join(library, 'library.json'), legacy, 'utf8');
+  const migrating = start();
+  browser = await connect();
+  await element('.recipe-row');
+  await click('[data-page=shopping]');
+  await element(`${tomato}[aria-checked="true"]`);
+  assert.equal(await readFile(join(library, 'library.json'), 'utf8'), legacy, 'Read-only load should not write a migration.');
+  await click('[data-page=recipes]');
+  await click('.recipe-detail [data-favorite]');
+  const migrated = await retry(async () => {
+    const savedData = JSON.parse(await readFile(join(library, 'library.json'), 'utf8'));
+    return savedData.schema === 2 && savedData;
+  }, 'The first write did not persist version 2.');
+  assert.deepEqual(migrated.meals, meals);
+  assert.deepEqual(migrated.purchases, purchases);
+  assert.equal(migrated.recipes.length, recipes.length);
+  await click('[data-page=inventory]');
+  await clickText('#page-actions button', '添加库存');
+  await fill('#editor .form-body > label input', '番茄');
+  await fill('.pantry-quantity-fields label:nth-child(1) input', '300');
+  await fill('.pantry-quantity-fields label:nth-child(2) input', 'g');
+  await click('#editor button[type=submit]');
+  await editorClosed();
+  await text('.pantry-stock-row', '300 g');
+  await click('[data-page=recipes]');
+  await fill('#recipe-search', '番茄炒蛋');
+  await clickText('.detail-actions button', '开始烹饪');
+  await text('.cook-step-panel', '番茄炒蛋');
+  await clickText('.cook-navigation button', '下一步');
+  await text('.cook-step-progress', '第 2 步');
+  await fill('.cook-timer-form label:nth-child(1) input', '热锅');
+  await fill('.cook-timer-form label:nth-child(2) input', '0');
+  await fill('.cook-timer-form label:nth-child(3) input', '1');
+  await click('.cook-timer-form button[type=submit]');
+  await text('.cook-timer-list', '热锅');
+  await fill('.cook-timer-form label:nth-child(1) input', '炖煮');
+  await click('.cook-timer-form button[type=submit]');
+  await text('.cook-timer-list', '炖煮');
+  const runningTimers = JSON.parse(await readFile(join(library, 'library.json'), 'utf8')).timers;
+  assert.equal(runningTimers.length, 2);
+  shell('close');
+  await retry(() => !shell('probe').visible, 'The timer workbench did not close to the tray.');
+  await delay(1250);
+  shell('open-from-tray');
+  await retry(() => shell('probe').visible, 'The timer workbench did not reopen.');
+  await text('.cook-timer-row', '时间到');
+  assert.deepEqual(JSON.parse(await readFile(join(library, 'library.json'), 'utf8')).timers, runningTimers);
+  await clickText('#page-actions button', '登记本次');
+  await fill('#editor textarea', '用临期番茄');
+  await clickText('.cook-stock-preview button', '预览库存扣除');
+  await text('.cook-stock-output', '可扣 300 g');
+  await click('.cook-consent input');
+  await click('#editor button[type=submit]');
+  await editorClosed();
+  await text('.cook-history', '用临期番茄');
+  const deducted = JSON.parse(await readFile(join(library, 'library.json'), 'utf8'));
+  assert.equal(deducted.cookLogs.length, 1);
+  assert.equal(deducted.stock.find((lot) => lot.name === '番茄').amount, '0/1');
+  await clickText('.cook-history button', '撤销库存扣除');
+  await click('#editor button[type=submit]');
+  await editorClosed();
+  await text('.cook-history', '已撤销库存扣除');
+  shell('exit');
+  assert.equal((await once(migrating, 'exit'))[0], 0);
+
+  const cookingReload = start();
+  browser = await connect();
+  await element('.recipe-row');
+  await click('[data-page=cooking]');
+  await text('.cook-history', '用临期番茄');
+  await text('.cook-history', '已撤销库存扣除');
+  await text('.cook-timer-list', '炖煮');
+  await click('[data-page=inventory]');
+  await text('.pantry-stock-row', '300 g');
+  shell('exit');
+  assert.equal((await once(cookingReload, 'exit'))[0], 0);
+
   console.log(JSON.stringify({ valid: true, actualWebView2: true, persistedAfterRestart: true,
+    migratedV1: true, cookingHistory: true, timersAfterHide: true, inventoryUndo: true,
     reusedWindow: true, fullExit: true, dpi: native.dpi, windowIcons: native.icons, explorerTrayBounds: native.bounds,
     ...shell('tray-icon') }));
 } finally {

@@ -42,6 +42,21 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.library.path.read_bytes(), b"{broken")
         self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")
 
+    def test_version_one_can_upgrade_and_future_or_partial_data_is_refused(self):
+        self.directory.mkdir()
+        old = document("番茄炒蛋")
+        self.library.path.write_text(old, encoding="utf-8")
+        self.assertEqual(self.library.load(), {"ok": True, "value": old})
+        next_data = json.loads(old)
+        next_data.update(schema=2, stock=[], stockTransactions=[], manualItems=[], shoppingAdjustments=[],
+                         shoppingOptions={"shortagesOnly": False}, cookLogs=[], cooking=None, timers=[])
+        updated = json.dumps(next_data, ensure_ascii=False)
+        for bad in ({**next_data, "schema": 3}, {**next_data, "stock": None}):
+            self.assertFalse(self.library.save(json.dumps(bad))["ok"])
+            self.assertEqual(self.library.path.read_text(encoding="utf-8"), old)
+        self.assertTrue(self.library.save(updated)["ok"])
+        self.assertEqual(Library(self.directory).load(), {"ok": True, "value": updated})
+
 
 if __name__ == "__main__":
     unittest.main()

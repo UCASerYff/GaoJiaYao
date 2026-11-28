@@ -32,7 +32,19 @@ class Desktop:
                                            width=1220, height=820, min_size=(720, 520),
                                            background_color="#f7f3eb", text_select=True)
         self.window.events.closing += self.closing
-        self.window.expose(self.flush_result)
+        self.window.expose(self.flush_result, self.copy_text)
+
+    def copy_text(self, text: str) -> dict:
+        if not isinstance(text, str) or not text or len(text.encode("utf-8")) > 2_000_000:
+            return {"ok": False, "error": "分享内容为空或过长。"}
+        try:
+            from System import Action
+            from System.Windows.Forms import Clipboard
+
+            self.window.native.Invoke(Action(lambda: Clipboard.SetText(text)))
+            return {"ok": True}
+        except Exception:
+            return {"ok": False, "error": "剪贴板暂不可用。"}
 
     def show(self) -> None:
         self.commands.put("show")

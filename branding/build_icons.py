@@ -7,7 +7,7 @@ import io
 from pathlib import Path
 import struct
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
 HERE = Path(__file__).resolve().parent
@@ -16,7 +16,7 @@ TILE_WIDTH = 860
 TILE_RADIUS = 189
 TILE_COLOR = "#F1DA9A"
 INK_COLOR = "#000000"
-LETTER_HEIGHT = 550
+LETTER_HEIGHT = 630
 WINDOWS_SIZES = (16, 20, 24, 28, 30, 32, 36, 40, 42, 44, 48, 56, 60, 64, 72, 80, 84, 96, 128, 256)
 MAC_VARIANTS = (
     ("icp4", 16), ("icp5", 32), ("icp6", 64), ("ic07", 128),
@@ -30,15 +30,17 @@ def make_lettering(font_path: Path) -> Image.Image:
     glyphs = []
     for glyph in "佳肴":
         left, top, right, bottom = font.getbbox(glyph)
-        mask = Image.new("L", (right - left, bottom - top))
-        ImageDraw.Draw(mask).text((-left, -top), glyph, font=font, fill=255)
+        padding = 4
+        mask = Image.new("L", (right - left + 2 * padding, bottom - top + 2 * padding))
+        ImageDraw.Draw(mask).text((padding - left, padding - top), glyph, font=font, fill=255)
+        mask = mask.filter(ImageFilter.MaxFilter(5))
         bounds = mask.getbbox()
         if bounds is None:
             raise ValueError(f"Missing glyph {glyph}")
         glyphs.append(mask.crop(bounds))
 
     width = max(glyph.width for glyph in glyphs)
-    gap = 24
+    gap = 28
     lettering = Image.new("L", (width, sum(glyph.height for glyph in glyphs) + gap))
     top = 0
     for glyph in glyphs:

@@ -1,38 +1,79 @@
-name: macOS native verification
+name: macOS 1.03 signing and candidate verification
 
 on:
   push:
-    paths:
-      - 'app/**'
-      - 'branding/**'
-      - 'macos/**'
-      - 'scripts/*macos*.sh'
-      - 'VERSION'
-      - 'BUILD'
-      - '.github/workflows/macos.yml'
-  pull_request:
-    paths:
-      - 'app/**'
-      - 'branding/**'
-      - 'macos/**'
-      - 'scripts/*macos*.sh'
-      - 'VERSION'
-      - 'BUILD'
-      - '.github/workflows/macos.yml'
-  workflow_dispatch:
+    branches:
+      - codex/gaojiayao-v1.03-mac-signing-check
 
 permissions:
   contents: read
 
 jobs:
-  macos:
+  macos-candidate:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Compile ARM64 app and verify native storage, AI transport and WebKit
+      - name: Check production source baseline
+        run: |
+          baseline=0bee0afca5bd9a2b48bf34cc8452304661d6ddd0
+          test "$(git merge-base "$baseline" HEAD)" = "$baseline"
+          git diff --exit-code "$baseline" HEAD -- . ':(exclude).github/workflows/macos.yml' ':(exclude)scripts/build-macos.sh'
+          test "$(tr -d '\r\n' < VERSION)" = 1.03
+          test "$(tr -d '\r\n' < BUILD)" = 4
+      - name: Run the complete ARM64 native suite
         env:
           GAO_VERIFY_PUBLIC_FETCH: '1'
         run: bash scripts/build-macos.sh --verify-only
+      - name: Check original Apple Development identity without printing the keychain
+        id: signing
+        run: |
+          source scripts/macos-common.sh
+          available=false
+          expected_match=false
+          identities=$(/usr/bin/security find-identity -v -p codesigning 2>/dev/null)
+          if grep -Eq "^[[:space:]]*[0-9]+\)[[:space:]]+$signing_identity \"Apple Development:" <<< "$identities"; then
+            expected_match=true
+          fi
+          unset identities
+          if bash scripts/build-macos.sh --check-signing > /dev/null 2>&1; then
+            available=true
+          fi
+          test "$available" = "$expected_match"
+          preflight="$RUNNER_TEMP/gaojiayao-signing-preflight.txt"
+          {
+            printf '原 Apple Development 指纹 %s\n' "$signing_identity"
+            printf '预期 Team ID %s\n' "$team_id"
+            if "$available"; then
+              printf '运行器的钥匙串查到指定有效签名身份。\n'
+            else
+              printf '运行器的钥匙串没有原证书与对应私钥构成的有效签名身份。\n'
+              printf '同一提交的正式构建前置检查已拒绝签名。正式签名须使用原签名 Mac。\n'
+            fi
+          } > "$preflight"
+          cat "$preflight"
+          printf 'available=%s\n' "$available" >> "$GITHUB_OUTPUT"
+      - name: Build the verified ad hoc fallback
+        if: steps.signing.outputs.available == 'false'
+        run: |
+          candidate="$RUNNER_TEMP/gaojiayao-macos-candidate"
+          bash scripts/build-macos.sh --verify-candidate "$candidate"
+          cp "$RUNNER_TEMP/gaojiayao-signing-preflight.txt" "$candidate/SIGNING-PREFLIGHT.txt"
+      - name: Confirm actual signing when the original identity exists
+        if: steps.signing.outputs.available == 'true'
+        run: |
+          bash scripts/build-macos.sh
+          candidate="$RUNNER_TEMP/gaojiayao-macos-candidate"
+          mkdir "$candidate"
+          cp "$RUNNER_TEMP/gaojiayao-signing-preflight.txt" "$candidate/SIGNING-PREFLIGHT.txt"
+          printf '原签名身份完成正式构建并通过指定签名团队核验。\n' >> "$candidate/SIGNING-PREFLIGHT.txt"
+      - name: Upload branch-only verification evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: GaoJiaYao-1.03-build4-macos-signing-check
+          path: ${{ runner.temp }}/gaojiayao-macos-candidate/
+          if-no-files-found: error
+          retention-days: 14
